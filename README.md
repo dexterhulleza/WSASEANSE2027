@@ -6,9 +6,34 @@ A web registry for the Central, Host and Country Secretariats:
 - **Entries**: Country Secretariats register competitors or teams in any skill, only while a registration stage (Interest, Provisional, Definitive) is open. The stage is set by the schedule, never chosen by hand.
 - **Delegations**: each country registers its Official Delegate, Technical Delegate, Technical Delegate Assistants, Team Leaders and any extra roles, within the places the Central Secretariat allows.
 - **Host desk**: host countries manage their skills, host information and documents, and record a decision on every entry they receive.
+- **Meetings**: Organizing Committee meetings with a roll call, voting on each agenda item (Approve / Abstain / Disapprove, or Accept / Abstain / Do not accept) with remarks, the Committee's decisions, a projector view and CSV minutes. See [Meetings](#meetings).
 - **Central**: registration periods, host countries, roles and places, accounts, the event logo, demand vs capacity, entry decisions, CSV exports and an activity log.
 
 The rules are enforced by the server, not just the page: a country can only read and change its own entries, delegation and files; hosts only their own skills; registration windows and delegation places are checked on every save.
+
+## Meetings
+
+The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee Meeting" is created on first start, with an empty agenda).
+
+**Central Secretariat** (Meetings tab):
+
+1. Add agenda items: title, proposal text, choice set (Approve / Abstain / Disapprove, Accept / Abstain / Do not accept, or "for information, no vote") and the remarks rule (optional, required when abstaining or voting against, or off).
+2. Start the meeting and open the roll call. Each country confirms attendance from its own account; Central can also mark a country present or absent. Quorum is a simple majority of member countries.
+3. Open one item at a time (opening an item closes any other open item). Votes and remarks appear live; close voting and record the decision (Approved, Not approved, Deferred, Noted).
+4. **Country screen** settings decide what countries see: the full agenda or only the current item, results (never, after voting closes, or live), the per-country breakdown, the "x of y have voted" count, and whether a vote can be changed until voting closes. A preview shows exactly what a chosen country sees.
+5. **Projector view** for the room, and **CSV** export of attendance, votes and remarks (the minutes).
+
+**Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or the result of the last item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
+
+Only one meeting can be in session at a time. A meeting with recorded votes cannot be deleted.
+
+![Country voting screen](docs/screenshots/country-vote.png)
+![Central: agenda and voting](docs/screenshots/central-agenda.png)
+![Phone: vote recorded](docs/screenshots/phone-voted.png)
+
+## Look and feel
+
+The interface uses the same light design system as the OCM voting app: a blue header (`#0a3a7a` to `#0f4ea6`), white cards with soft shadows and 12px corners, underline tabs and system fonts. There is no dark mode, and no web fonts are loaded from Google (the Content Security Policy blocks external fonts).
 
 ## How it is built
 
@@ -124,7 +149,7 @@ The registry holds names and contact details of competitors (some may be under 1
 
 ```bash
 npm start      # http://localhost:3000 (set COOKIE_SECURE=false, ADMIN_EMAIL, ADMIN_PASSWORD)
-npm test       # end-to-end checks of the permission and registration rules
+npm test       # end-to-end checks of the permission, registration and meeting rules
 ```
 
 Requires Node.js 22.13 or later. No `npm install` needed.
