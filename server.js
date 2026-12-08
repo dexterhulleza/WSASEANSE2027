@@ -78,13 +78,14 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS delegates (id TEXT PRIMARY KEY, data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS meetings (id TEXT PRIMARY KEY, data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS files (
     id TEXT PRIMARY KEY, scope TEXT NOT NULL, target TEXT NOT NULL, name TEXT NOT NULL, kind TEXT,
     mime TEXT NOT NULL, size INTEGER NOT NULL, by TEXT, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, by TEXT, as_ TEXT, action TEXT, detail TEXT);
   CREATE INDEX IF NOT EXISTS files_target ON files(scope, target);
 `);
-const TABLES = new Set(['skills', 'entries', 'delegates', 'hosts']);
+const TABLES = new Set(['skills', 'entries', 'delegates', 'hosts', 'meetings']);
 const store = {
   all(t) { if (!TABLES.has(t)) throw new Error('bad table'); return db.prepare(`SELECT id, data FROM ${t}`).all().map((r) => ({ ...JSON.parse(r.data), id: r.id })); },
   get(t, id) { if (!TABLES.has(t)) throw new Error('bad table'); const r = db.prepare(`SELECT data FROM ${t} WHERE id = ?`).get(id); return r ? { ...JSON.parse(r.data), id } : null; },
@@ -300,6 +301,7 @@ route('GET', '/api/state', ({ user }) => {
     out.entries = allEntries.filter((e) => canSeeEntry(user, e, skillMap.get(e.skillId))).map((e) => ({ ...e, docs: filesFor('entry', e.id) }));
     out.delegates = store.all('delegates').filter((d) => isCentral(user) || d.country === user.country);
     for (const r of db.prepare("SELECT id, name FROM users WHERE status != 'pending'").all()) out.people[r.id] = r.name;
+    out.meetings = meetingsFor(user);
   }
   if (isCentral(user)) {
     out.users = db.prepare('SELECT id, name, email, role, country, status, created_at AS createdAt, last_login AS lastLogin FROM users ORDER BY status, role, country, name').all();
@@ -552,6 +554,281 @@ route('DELETE', '/api/delegates/:id', ({ user, params }) => {
   return { ok: true };
 });
 
+/* =============================================================== MEETINGS */
+// Organizing Committee meetings: roll call and voting on agenda items, one vote per
+// member country, cast by any of that country's Country Secretariat accounts.
+// The Central Secretariat runs the meeting. A country receives only what the
+// meeting's settings allow it to see (see meetingView).
+const CHOICE_SETS = {
+  approve: { label: 'Approve / Abstain / Disapprove', options: { yes: 'Approve', abstain: 'Abstain', no: 'Disapprove' } },
+  accept: { label: 'Accept / Abstain / Do not accept', options: { yes: 'Accept', abstain: 'Abstain', no: 'Do not accept' } },
+  none: { label: 'For information (no vote)', options: {} },
+};
+const CHOICES = ['yes', 'abstain', 'no'];
+const REMARKS_RULES = ['optional', 'required_dissent', 'off'];
+const MEETING_DECISIONS = ['', 'approved', 'not_approved', 'deferred', 'noted'];
+const MEETING_STATUS = ['upcoming', 'live', 'closed'];
+const MEETING_DEFAULTS = {
+  showAgenda: false,     // full agenda on country screens (otherwise only the item in hand)
+  results: 'closed',     // when countries see a tally: 'closed' | 'decided' | 'hidden'
+  showBreakdown: false,  // country-by-country votes and remarks, once a result is shown
+  showProgress: true,    // "7 of 9 have voted" while voting is open
+  allowChange: true,     // a country may change its vote until voting closes
+};
+const memberCodes = () => Object.keys(COUNTRIES);
+
+function optionsOf(item) {
+  if (item.choiceSet === 'none') return {};
+  const base = CHOICE_SETS[item.choiceSet].options, l = item.labels || {};
+  return { yes: l.yes || base.yes, abstain: l.abstain || base.abstain, no: l.no || base.no };
+}
+function cleanLabels(v) {
+  if (!v || typeof v !== 'object') return null;
+  const out = {};
+  for (const k of CHOICES) { const t = str(v[k], 40); if (t) out[k] = t; }
+  return Object.keys(out).length ? out : null;
+}
+function getMeeting(id) {
+  const m = store.get('meetings', id); if (!m) fail(404, 'Meeting not found.');
+  m.settings = { ...MEETING_DEFAULTS, ...(m.settings || {}) };
+  m.attendance = m.attendance || {}; m.agenda = m.agenda || [];
+  return m;
+}
+function itemOf(m, itemId) { const it = m.agenda.find((a) => a.id === itemId); if (!it) fail(404, 'Agenda item not found.'); return it; }
+const saveMeeting = (m) => store.put('meetings', m.id, { ...m, updatedAt: Date.now() });
+const needCentral = (u) => { if (!isCentral(u)) fail(403, 'Only the Central Secretariat runs meetings.'); };
+const needLive = (m) => { if (m.status !== 'live') fail(409, 'This meeting is not in session.'); };
+function quorumOf(m) {
+  const total = memberCodes().length, present = memberCodes().filter((c) => (m.attendance[c] || {}).present).length;
+  const quorum = Math.floor(total / 2) + 1;
+  return { present, total, quorum, quorumMet: present >= quorum };
+}
+function tallyOf(item) {
+  const t = { yes: 0, abstain: 0, no: 0 };
+  for (const v of Object.values(item.votes || {})) if (t[v.choice] !== undefined) t[v.choice]++;
+  return t;
+}
+const resultsVisible = (m, a) => a.status === 'closed' && a.choiceSet !== 'none'
+  && (m.settings.results === 'closed' || (m.settings.results === 'decided' && !!a.decision));
+const itemNo = (m, it) => m.agenda.indexOf(it) + 1;
+
+function meetingView(m, user, asCountry) {
+  m = { ...m, settings: { ...MEETING_DEFAULTS, ...(m.settings || {}) }, attendance: m.attendance || {}, agenda: m.agenda || [] };
+  const head = { id: m.id, title: m.title, date: m.date || '', venue: m.venue || '', status: m.status, notice: m.notice || '',
+    attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
+  if (isCentral(user) && !asCountry) {
+    return { ...head, attendance: m.attendance,
+      agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a) })) };
+  }
+  const c = asCountry || user.country, s = m.settings;
+  const open = m.agenda.find((a) => a.status === 'open') || null;
+  const lastClosed = open ? null : m.agenda.filter((a) => a.status === 'closed' && a.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0] || null;
+  const everything = s.showAgenda || m.status === 'closed';
+  const agenda = [];
+  m.agenda.forEach((a, i) => {
+    const votes = a.votes || {}, myVote = votes[c] || null;
+    if (!(everything || a === open || a === lastClosed || myVote)) return;
+    const show = resultsVisible(m, a);
+    agenda.push({ id: a.id, no: i + 1, title: a.title, description: a.description, choiceSet: a.choiceSet, remarksRule: a.remarksRule,
+      options: optionsOf(a), status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
+      decision: s.results !== 'hidden' || show || a.choiceSet === 'none' ? a.decision || '' : '',
+      voted: (a.status === 'open' && s.showProgress) || show ? Object.keys(votes).length : null,
+      tally: show ? tallyOf(a) : null,
+      votes: show && s.showBreakdown ? votes : null,
+      myVote });
+  });
+  return { ...head, attendance: { [c]: m.attendance[c] || { present: false } }, me: c,
+    focus: { openId: open ? open.id : null, lastClosedId: lastClosed ? lastClosed.id : null }, agenda };
+}
+function meetingsFor(user) {
+  if (!isActive(user) || !(isCentral(user) || isCountry(user))) return [];
+  return store.all('meetings').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .map((m) => meetingView(m, user));
+}
+
+function meetingFields(body, m) {
+  const out = {};
+  if ('title' in body) { out.title = str(body.title, 160); if (!out.title) fail(400, 'Enter the meeting title.'); }
+  if ('date' in body) out.date = str(body.date, 80);
+  if ('venue' in body) out.venue = str(body.venue, 120);
+  if ('notice' in body) out.notice = str(body.notice, 300);
+  if ('attendanceOpen' in body) out.attendanceOpen = !!body.attendanceOpen;
+  if (body.settings && typeof body.settings === 'object') {
+    const st = { ...m.settings };
+    for (const k of ['showAgenda', 'showBreakdown', 'showProgress', 'allowChange']) if (k in body.settings) st[k] = !!body.settings[k];
+    if (['closed', 'decided', 'hidden'].includes(body.settings.results)) st.results = body.settings.results;
+    out.settings = st;
+  }
+  return out;
+}
+route('POST', '/api/meetings', ({ user, body }) => {
+  needCentral(user);
+  const id = newId();
+  const m = { id, title: '', date: '', venue: '', status: 'upcoming', notice: '', attendanceOpen: false, settings: { ...MEETING_DEFAULTS }, attendance: {}, agenda: [], createdBy: user.id, createdAt: Date.now() };
+  Object.assign(m, meetingFields({ title: body.title, date: body.date, venue: body.venue }, m));
+  saveMeeting(m);
+  changed(user, 'CENTRAL', 'Created meeting', m.title);
+  return { ok: true, id };
+});
+route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id);
+  Object.assign(m, meetingFields(body, m));
+  let what = 'Updated meeting';
+  if (MEETING_STATUS.includes(body.status) && body.status !== m.status) {
+    if (body.status === 'live') {
+      const other = store.all('meetings').find((x) => x.id !== m.id && x.status === 'live');
+      if (other) fail(409, `“${other.title}” is in session. Close it first.`);
+      what = 'Started meeting';
+    }
+    if (body.status === 'closed') {
+      m.attendanceOpen = false;
+      for (const a of m.agenda) if (a.status === 'open') { a.status = 'closed'; a.closedAt = Date.now(); }
+      what = 'Closed meeting';
+    }
+    if (body.status === 'upcoming') what = 'Moved meeting back to upcoming';
+    m.status = body.status;
+  }
+  saveMeeting(m);
+  changed(user, 'CENTRAL', what, m.title);
+  return { ok: true };
+});
+route('DELETE', '/api/meetings/:id', ({ user, params }) => {
+  needCentral(user);
+  const m = getMeeting(params.id);
+  if (m.agenda.some((a) => Object.keys(a.votes || {}).length)) fail(409, 'Votes have been cast in this meeting, so it cannot be deleted.');
+  store.del('meetings', m.id);
+  changed(user, 'CENTRAL', 'Deleted meeting', m.title);
+  return { ok: true };
+});
+route('GET', '/api/meetings/:id/preview/:c', ({ user, params }) => {
+  needCentral(user);
+  if (!COUNTRIES[params.c]) fail(400, 'Choose a valid country.');
+  return meetingView(getMeeting(params.id), user, params.c);
+});
+
+/* roll call */
+route('POST', '/api/meetings/:id/checkin', ({ user, params, body }) => {
+  if (!isCountry(user)) fail(403, 'Country Secretariat accounts confirm attendance for their country.');
+  const m = getMeeting(params.id); needLive(m);
+  if (!m.attendanceOpen) fail(409, 'The roll call is not open.');
+  const delegate = str(body.delegate, 100); if (!delegate) fail(400, 'Enter the name of the representative attending.');
+  m.attendance[user.country] = { present: true, delegate, at: Date.now(), by: user.id, markedBy: 'country' };
+  saveMeeting(m);
+  changed(user, user.country, 'Confirmed attendance', `${m.title} · ${delegate}`);
+  return { ok: true };
+});
+route('POST', '/api/meetings/:id/attendance/:c', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), c = params.c;
+  if (!COUNTRIES[c]) fail(400, 'Choose a valid country.');
+  const old = m.attendance[c] || {};
+  const present = 'present' in body ? !!body.present : !!old.present;
+  m.attendance[c] = { ...old, present, delegate: 'delegate' in body ? str(body.delegate, 100) : old.delegate || '',
+    at: present ? old.at || Date.now() : null, by: user.id, markedBy: present ? (old.present ? old.markedBy : 'central') : null };
+  saveMeeting(m);
+  changed(user, asOf(user, c), present ? 'Marked present' : 'Marked absent', `${m.title} · ${COUNTRIES[c]}`);
+  return { ok: true };
+});
+route('POST', '/api/meetings/:id/attendance-reset', ({ user, params }) => {
+  needCentral(user);
+  const m = getMeeting(params.id);
+  for (const c of Object.keys(m.attendance)) m.attendance[c] = { ...m.attendance[c], present: false, at: null, markedBy: null };
+  saveMeeting(m);
+  changed(user, 'CENTRAL', 'Reset attendance', m.title);
+  return { ok: true };
+});
+
+/* agenda */
+function itemFields(body, it) {
+  const out = {};
+  if ('title' in body) { out.title = str(body.title, 200); if (!out.title) fail(400, 'Enter the agenda item title.'); }
+  if ('description' in body) out.description = str(body.description, 2000);
+  const voted = it && Object.keys(it.votes || {}).length;
+  if ('choiceSet' in body && CHOICE_SETS[body.choiceSet] && (!it || body.choiceSet !== it.choiceSet)) {
+    if (voted) fail(409, 'Votes have been cast; the choices can no longer change.');
+    out.choiceSet = body.choiceSet;
+  }
+  if ('labels' in body) {
+    const l = cleanLabels(body.labels);
+    if (voted && JSON.stringify(l) !== JSON.stringify(it.labels || null)) fail(409, 'Votes have been cast; the choices can no longer change.');
+    out.labels = l;
+  }
+  if (REMARKS_RULES.includes(body.remarksRule)) out.remarksRule = body.remarksRule;
+  return out;
+}
+route('POST', '/api/meetings/:id/agenda', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id);
+  const it = { id: newId(), title: '', description: '', choiceSet: 'approve', labels: null, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, ...itemFields({ title: '', ...body }, null) };
+  m.agenda.push(it); saveMeeting(m);
+  changed(user, 'CENTRAL', 'Added agenda item', `${m.title} · ${it.title}`);
+  return { ok: true, id: it.id };
+});
+route('PUT', '/api/meetings/:id/agenda/:item', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = itemOf(m, params.item);
+  Object.assign(it, itemFields(body, it)); saveMeeting(m);
+  changed(user, 'CENTRAL', 'Edited agenda item', `${m.title} · item ${itemNo(m, it)}`);
+  return { ok: true };
+});
+route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = itemOf(m, params.item);
+  if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
+  m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
+  changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
+  return { ok: true };
+});
+route('POST', '/api/meetings/:id/agenda/:item/move', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = itemOf(m, params.item), i = m.agenda.indexOf(it), j = i + (body.dir === 'up' ? -1 : 1);
+  if (j >= 0 && j < m.agenda.length) { [m.agenda[i], m.agenda[j]] = [m.agenda[j], m.agenda[i]]; saveMeeting(m); changed(user, 'CENTRAL', 'Reordered agenda', m.title); }
+  return { ok: true };
+});
+route('POST', '/api/meetings/:id/agenda/:item/status', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = itemOf(m, params.item), s = body.status;
+  if (!['pending', 'open', 'closed'].includes(s)) fail(400, 'Unknown status.');
+  if (s === 'open') {
+    needLive(m);
+    for (const a of m.agenda) if (a !== it && a.status === 'open') { a.status = 'closed'; a.closedAt = Date.now(); }
+    it.openedAt = Date.now(); it.closedAt = null;
+  }
+  if (s === 'closed') it.closedAt = Date.now();
+  if (s === 'pending') { if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item.'); it.openedAt = null; it.closedAt = null; }
+  it.status = s; saveMeeting(m);
+  const verb = s === 'open' ? (it.choiceSet === 'none' ? 'Started item' : 'Opened voting') : s === 'closed' ? (it.choiceSet === 'none' ? 'Finished item' : 'Closed voting') : 'Reset item';
+  changed(user, 'CENTRAL', verb, `${m.title} · item ${itemNo(m, it)}`);
+  return { ok: true };
+});
+route('POST', '/api/meetings/:id/agenda/:item/decision', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = itemOf(m, params.item);
+  if (!MEETING_DECISIONS.includes(body.decision)) fail(400, 'Choose a decision.');
+  it.decision = body.decision; saveMeeting(m);
+  changed(user, 'CENTRAL', 'Recorded decision', `${m.title} · item ${itemNo(m, it)}: ${body.decision || 'cleared'}`);
+  return { ok: true };
+});
+route('POST', '/api/meetings/:id/agenda/:item/vote', ({ user, params, body }) => {
+  if (!isCountry(user)) fail(403, 'Votes are cast from Country Secretariat accounts.');
+  const m = getMeeting(params.id); needLive(m);
+  const it = itemOf(m, params.item), c = user.country;
+  if (it.choiceSet === 'none') fail(409, 'This item is for information only.');
+  if (it.status !== 'open') fail(409, 'Voting on this item is not open.');
+  if (!(m.attendance[c] || {}).present) fail(409, 'Confirm attendance before voting.');
+  if (!CHOICES.includes(body.choice)) fail(400, 'Choose one option.');
+  it.votes = it.votes || {};
+  const first = !it.votes[c];
+  if (!first && !m.settings.allowChange) fail(409, 'Your vote is already recorded. Changes are not allowed in this meeting.');
+  const remarks = it.remarksRule === 'off' ? '' : str(body.remarks, 1000);
+  if (it.remarksRule === 'required_dissent' && body.choice !== 'yes' && !remarks) fail(400, 'Give a reason in the remarks.');
+  it.votes[c] = { choice: body.choice, remarks, at: Date.now(), by: user.id };
+  saveMeeting(m);
+  changed(user, c, first ? 'Voted' : 'Changed vote', `${m.title} · item ${itemNo(m, it)}`);
+  return { ok: true };
+});
+
 /* =============================================================== BRANDING */
 // Event logo shown at the top left of every page and on the sign-in page.
 const LOGO_TYPES = { 'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
@@ -660,6 +937,19 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
   } else if (params.kind === 'skills.csv') {
     rows = [['Host', 'Skill', 'Type', 'Status', 'City', 'Venue', 'C1', 'C3', 'Workstations', 'Minimum', 'Maximum', 'Technical lead', 'Workshop manager']];
     for (const s of store.all('skills')) rows.push([s.host, s.name, s.type, s.status || 'Proposed', s.city, s.venue, s.c1, s.c3, s.workstations, s.min, s.max, s.techLead, s.workshopManager]);
+  } else if (/^meeting-[\w-]+\.csv$/.test(params.kind)) {
+    const m = getMeeting(params.kind.slice(8, -4));
+    const dec = { approved: 'Approved', not_approved: 'Not approved', deferred: 'Deferred', noted: 'Noted' };
+    const names = new Map(db.prepare('SELECT id, name FROM users').all().map((r) => [r.id, r.name]));
+    rows = [['Meeting', 'Item', 'Agenda item', 'Status', 'Decision', 'Country', 'Attendance', 'Representative', 'Vote', 'Remarks', 'Cast by', 'Voted at']];
+    m.agenda.forEach((a, i) => {
+      const o = optionsOf(a);
+      for (const c of memberCodes()) {
+        const v = (a.votes || {})[c], at = m.attendance[c] || {};
+        rows.push([m.title, i + 1, a.title, a.status, dec[a.decision] || '', COUNTRIES[c], at.present ? 'Present' : 'Absent', at.delegate || '',
+          a.choiceSet === 'none' ? 'n/a' : v ? o[v.choice] : 'No vote', v ? v.remarks : '', v ? names.get(v.by) || '' : '', v ? new Date(v.at).toISOString() : '']);
+      }
+    });
   } else fail(404, 'Unknown export.');
   res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ws-asean-2027-${params.kind}"`, 'Cache-Control': 'no-store' });
   res.end(csv(rows));
@@ -668,7 +958,7 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
 
 /* ================================================================= SERVER */
 const STATIC_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'none'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
   const p = path.normalize(path.join(CFG.publicDir, rel));
@@ -731,6 +1021,12 @@ function bootstrap() {
         city: '', venue: '', c1: '', c3: '', workstations: '', min: '', max: '', infra: '', consumables: '', techLead: '', workshopManager: '', gaps: '', notes: '', createdAt: now, updatedAt: now });
     }
     console.log(`Seeded ${SEED_SKILLS.length} proposed skills.`);
+  }
+  if (db.prepare('SELECT COUNT(*) AS n FROM meetings').get().n === 0) {
+    const id = newId();
+    store.put('meetings', id, { title: '1st Organizing Committee Meeting', date: '', venue: '', status: 'upcoming', notice: '', attendanceOpen: false,
+      settings: { ...MEETING_DEFAULTS }, attendance: {}, agenda: [], createdAt: Date.now(), updatedAt: Date.now() });
+    console.log('Created the 1st Organizing Committee Meeting (no agenda yet).');
   }
   const centrals = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'central' AND status = 'active'").get().n;
   if (!centrals) {
