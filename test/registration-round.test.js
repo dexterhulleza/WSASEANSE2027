@@ -106,7 +106,7 @@ test('countries answer only the skill in hand, within the limits', async () => {
   assert.deepEqual(c.summary[mech], { joining: 2, notJoining: 0, entries: 2, competitors: 4 });
 });
 
-test('confirming creates every entry at once, counting earlier entries, and locks the round', async () => {
+test('after every skill is called, the members adopt the results; then all entries are created at once, counting earlier entries, and locks the round', async () => {
   const url = `/api/meetings/${mid}/agenda/${rid}`, cloud = sk('Cloud Computing').id;
   // VN already registered one Cloud Computing entry in the Entries tab (Provisional kept open for the test)
   assert.equal((await central('PUT', '/api/settings', { windowStart: '', windowEnd: '', hostCountries: ['SG', 'TH', 'PH'],
@@ -115,6 +115,28 @@ test('confirming creates every entry at once, counting earlier entries, and lock
   assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'a skill is still open');
   assert.equal((await central('POST', `${url}/round`, { action: 'close' })).status, 200);
   assert.equal((await vn('POST', `${url}/confirm`)).status, 403);
+  assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'not adopted yet');
+  assert.equal((await central('POST', `${url}/adoption`)).status, 409, 'skills still to call');
+  // call the remaining skills without answers
+  for (let i = 0; i < 20; i++) { const r = await central('POST', `${url}/round`, { action: 'next' }); if (!r.data.current) break; }
+  assert.equal((await ph('POST', `${url}/adoption`)).status, 403);
+  const ad = await central('POST', `${url}/adoption`);
+  assert.equal(ad.status, 200);
+  assert.equal((await central('POST', `${url}/adoption`)).status, 409, 'only once');
+  assert.equal((await central('POST', `${url}/round`, { action: 'open', skillId: cloud })).status, 409, 'round frozen during adoption');
+  const m1 = await meeting(central), adi = m1.agenda.findIndex((a) => a.id === ad.data.id);
+  assert.equal(m1.agenda[adi - 1].id, rid, 'adoption item follows the round');
+  assert.equal(m1.agenda[adi].options.yes, 'Adopt');
+  // every member sees all answers with the adoption item
+  const seen = (await meeting(sg)).agenda;
+  const aurl = `/api/meetings/${mid}/agenda/${ad.data.id}`;
+  assert.equal((await central('POST', `${aurl}/status`, { status: 'open' })).status, 200);
+  const adSg = (await meeting(sg)).agenda.find((a) => a.id === ad.data.id);
+  assert.ok(seen); assert.equal(adSg.results.answers[cloud].VN.count, 2);
+  for (const who of [ph, vn, th]) assert.equal((await who('POST', `${aurl}/vote`, { choice: 'yes' })).status, 200);
+  assert.equal((await central('POST', `${aurl}/status`, { status: 'closed' })).status, 200);
+  assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'decision not recorded');
+  assert.equal((await central('POST', `${aurl}/decision`, { decision: 'approved' })).status, 200);
   const r = await central('POST', `${url}/confirm`);
   assert.equal(r.status, 200);
   assert.equal(r.data.created, 4); // VN cloud +1 (has 1), TH cloud 1, TH mech 1, VN mech 1

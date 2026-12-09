@@ -1,6 +1,6 @@
 # Provisional registration as a live meeting round
 
-> Status: **built**, on branch `claude/provisional-registration-session`. No pull request yet. The screenshots below are from the running app, with sample data.
+> Status: **built**. The screenshots below are from the running app, with sample data.
 
 ## Decisions taken
 
@@ -8,7 +8,8 @@
 |---|---|
 | Sectors | Six sectors. The administrator (Central Secretariat) assigns each skill to a sector in the Central tab. |
 | Host's own skill | Host countries answer like everyone else. |
-| When entries are created | All at once, when the Chair confirms at the end. |
+| When entries are created | All at once, when the Chair confirms at the end, after the members adopt the results. |
+| Final approval | Once every skill has been called, the summary (by skill or by country) is put to the members as an agenda item for final approval and adoption. |
 | Absent countries | They register afterwards in the Entries tab while the Provisional stage is open. |
 
 ## The process
@@ -25,7 +26,8 @@
    - **Team skill:** a country that joins sends 1 team. The team size is set on the skill.
 3. **The count is live.** The Chair console and the projector show who has answered, the countries joining, and the competitors against the skill's minimum and maximum.
 4. **The Chair closes the skill and calls the next.** A country can change its answer until then. The Chair can reopen any skill.
-5. **The Chair confirms the round.** This creates every Provisional entry at once: one per competitor, or one per team for a team skill. All entries start as **Pending**. After that the round is locked.
+5. **The members see a summary and adopt it.** Once every skill has been called, the Chair reviews the summary in one of three views: a table, by skill or by country. The Chair then presses **Put to the members for adoption**. This adds an agenda item, *Adoption of the Provisional registration results* (Adopt / Abstain / Do not adopt), right after the round. Every member's ballot shows the full summary, with the same by skill / by country choice. Answers are frozen from this point. Deleting the adoption item reopens the round, but only while no one has voted.
+6. **The Chair creates the entries.** Once the Committee records the decision **Approved** on the adoption item, the Chair presses **Create N Provisional entries**. Every entry is created at once: one per competitor, or one per team for a team skill. All entries start as **Pending**, and the round is locked. A four-step strip in the console shows where the process stands: Call every skill → Put to the members → Members adopt → Create entries.
 
 ## Screenshots
 
@@ -41,11 +43,20 @@
 ### 4. Projector
 ![Projector](provisional-registration/4-projector.png)
 
-### 5. Results before confirming
-![Results](provisional-registration/5-results.png)
+### 5. Summary for final approval: by skill or by country
+![Summary by skill](provisional-registration/adopt-1-summary-by-skill.png)
+![Summary by country](provisional-registration/adopt-2-summary-by-country.png)
 
-### 6. After confirming: the round is locked and the entries are created
-![Confirmed](provisional-registration/6-confirmed.png)
+### 6. Put to the members: the adoption vote
+![Console during adoption](provisional-registration/adopt-3-console-adoption.png)
+
+Each member's ballot shows the summary, by country or by skill:
+
+<img src="provisional-registration/adopt-4-phone-adopt-by-country.png" width="320"> <img src="provisional-registration/adopt-5-phone-adopt-by-skill.png" width="320">
+
+### 7. Adopted, then all entries created at once
+![Adopted, ready to create entries](provisional-registration/adopt-6-adopted-ready.png)
+![Round confirmed](provisional-registration/adopt-7-confirmed.png)
 
 <img src="provisional-registration/7-phone-done.png" width="320">
 
@@ -58,7 +69,8 @@
 | Team skill | 1 team only |
 | Changing an answer | Allowed until the Chair moves on, unless the meeting setting *Allow changing a vote* is off. Every change is in the activity log. |
 | Which skills are listed | Active skills of current host countries. Withdrawn skills, skills closed for entries and skills of former hosts are left out. |
-| Confirming | Only with no skill open, and only once. Earlier entries a country already made in a skill count toward its answer. Extra earlier entries are listed for review and never deleted. |
+| Adoption | Only after every skill has been called, and only once. Answers are frozen while the adoption item exists. Every member sees all answers with the adoption item. |
+| Confirming | Only after the members adopt the results (decision **Approved**), with no skill open, and only once. Earlier entries a country already made in a skill count toward its answer. Extra earlier entries are listed for review and never deleted. |
 | Locking | Once confirmed, the round can't be changed or deleted. A meeting with answers can't be deleted. |
 
 ## Technical summary
@@ -68,7 +80,8 @@
 - **API endpoints:**
   - `POST /api/meetings/:id/agenda/:item/round`: the actions open, next, close and refresh.
   - `POST /api/meetings/:id/agenda/:item/answer`
-  - `POST /api/meetings/:id/agenda/:item/confirm`: creates the entries in one transaction.
-- **What countries see:** a country receives only its own answers and the number of countries that have answered. It sees a skill's totals only after that skill closes.
+  - `POST /api/meetings/:id/agenda/:item/adoption`: adds the voting item for adoption, linked to the round by `adoptionOf`.
+  - `POST /api/meetings/:id/agenda/:item/confirm`: requires the adoption decision Approved, then creates the entries in one transaction.
+- **What countries see:** during the round, a country receives only its own answers and the number of countries that have answered. It sees a skill's totals only after that skill closes. The adoption item carries every answer, so each member can see what it is voting on.
 - **CSV:** the meeting CSV has one row per skill and country for the round.
-- **Tests:** `test/registration-round.test.js` covers sector rules, the calling order, the answer limits, Central recording an answer, confirming, locking and the CSV.
+- **Tests:** `test/registration-round.test.js` covers sector rules, the calling order, the answer limits, Central recording an answer, the adoption vote, confirming, locking and the CSV.

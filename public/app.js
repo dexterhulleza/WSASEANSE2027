@@ -756,7 +756,7 @@
   const M_REMARKS = { optional: "Optional", required_dissent: "Required when abstaining or voting against", off: "No remarks" };
   const M_SETS = { approve: { label: "Approve / Abstain / Disapprove", options: { yes: "Approve", abstain: "Abstain", no: "Disapprove" } },
     accept: { label: "Accept / Abstain / Do not accept", options: { yes: "Accept", abstain: "Abstain", no: "Do not accept" } }, none: { label: "For information (no vote)", options: {} } };
-  const M = { drafts: {}, rdrafts: {}, roundId: null, open: new Set(), editing: {}, tab: "attendance", id: null, preview: null, previewCode: "", lastOpen: undefined };
+  const M = { drafts: {}, rdrafts: {}, roundId: null, rgroup: "",  open: new Set(), editing: {}, tab: "attendance", id: null, preview: null, previewCode: "", lastOpen: undefined };
   const liveMeeting = () => S.meetings.find((m) => m.status === "live") || null;
   const canMeet = () => !!(S.me && S.me.status === "active" && (S.isCentral || member()));
   const mTime = (t) => (t ? `${String(new Date(t).getHours()).padStart(2, "0")}:${String(new Date(t).getMinutes()).padStart(2, "0")}` : "");
@@ -853,7 +853,7 @@
     const d = M.drafts[a.id] || (M.drafts[a.id] = { choice: mine ? mine.choice : "", remarks: mine ? mine.remarks : "" });
     const needReason = a.remarksRule === "required_dissent" && d.choice && d.choice !== "yes" && !d.remarks.trim();
     return `<section class="focus is-open">${mHead(mine ? "Change your vote" : "Vote now", a, true)}
-      ${a.description ? `<div class="resolution"><div class="k">Proposal</div>${esc(a.description)}</div>` : ""}
+      ${a.description ? `<div class="resolution"><div class="k">Proposal</div>${esc(a.description)}</div>` : ""}${mAdoptBlock(a)}
       <form class="f" data-form="m-vote" data-id="${esc(m.id)}" data-item="${esc(a.id)}">
       <div class="choices" role="radiogroup" aria-label="Your vote">${M_ORDER.map((k) => `<button type="button" role="radio" aria-checked="${d.choice === k}" class="choice ${k} ${d.choice === k ? "sel" : ""}" data-act="m-choose" data-id="${esc(a.id)}" data-choice="${k}"><span class="ic">${M_ICON[k]}</span>${esc(a.options[k])}</button>`).join("")}</div>
       ${a.remarksRule === "off" ? "" : `<label class="fl"><span id="m-rl-${esc(a.id)}">${mRemarksLabel(a, d.choice)}</span><textarea name="remarks" data-mdraft="${esc(a.id)}" maxlength="1000" placeholder="Condition, reservation or comment for the record">${esc(d.remarks)}</textarea></label>`}
@@ -865,7 +865,7 @@
   }
   function mCardVoted(m, a) {
     const v = a.myVote;
-    return `<section class="focus done">${mHead("Voting is open", a, true)}
+    return `<section class="focus done">${mHead("Voting is open", a, true)}${mAdoptBlock(a)}
       <div class="ballot ${v.choice}"><div class="ic">${M_ICON[v.choice]}</div><div><div class="muted" style="font-size:13px">Your vote is recorded · ${mTime(v.at)}${v.by && v.by !== S.uid ? ` · by ${esc(nameOf(v.by))}` : ""}</div><div class="v">${esc(a.options[v.choice])}</div>${v.remarks ? `<div class="remark">“${esc(v.remarks)}”</div>` : ""}</div></div>
       <div class="filters" style="margin-top:14px"><span class="muted" style="font-size:13px">${a.voted != null ? `${a.voted} of ${m.present} have voted. ` : ""}Waiting for voting to close.</span><span class="spacer"></span>
         ${m.settings.allowChange ? `<button class="btn" data-act="m-edit-vote" data-id="${esc(a.id)}">Change our vote</button>` : ""}</div></section>`;
@@ -877,7 +877,7 @@
     const on = M.open.has(a.id);
     return `<section class="focus">${mHead("Result", a)}
       ${a.decision ? `<div class="decision ${a.decision}">${M_DECISION[a.decision]}</div>` : `<div class="muted" style="margin-bottom:10px;font-size:13px">Decision to be announced by the Chair.</div>`}
-      ${mTally(a)}${yours}
+      ${mTally(a)}${yours}${mAdoptBlock(a)}
       ${a.votes ? `<button class="btn small" style="margin-top:12px" data-act="m-toggle" data-id="${esc(a.id)}">${on ? "Hide" : "Show"} country votes and remarks</button>${on ? `<div style="margin-top:12px">${mVotesTable(m, a)}</div>` : ""}` : ""}
       <p class="muted" style="margin:14px 0 0;font-size:13px">The next item will appear here when it opens.</p></section>`;
   }
@@ -1049,12 +1049,61 @@
     sk.min || sk.max ? `min ${sk.min || "–"} · max ${sk.max || "–"}` : "", sk.workstations ? `${sk.workstations} workstations` : ""].filter(Boolean);
   const rItem = (m) => { const list = m.agenda.filter(isRound); return list.find((a) => a.id === M.roundId) || list.find((a) => a.status === "open") || list.find((a) => !a.confirmed) || list[0] || null; };
 
+
+  /* summary of a round's answers, by skill or by country (used by the Chair and on the adoption ballot) */
+  const rResults = (it) => ({ queue: it.queue || [], answers: Object.fromEntries((it.queue || []).map((id) => [id, ((it.rounds || {})[id] || {}).answers || {}])) });
+  function rTotals(res) {
+    let entries = 0, competitors = 0; const countries = new Set();
+    for (const id of res.queue) { const sk = rSkill(id); for (const [c, x] of Object.entries(res.answers[id] || {})) if (x.join) { entries += x.count; competitors += rTeam(sk) ? x.count * (Number(sk.teamSize) || 1) : x.count; countries.add(c); } }
+    return { entries, competitors, countries: countries.size, skills: res.queue.length };
+  }
+  const rGroupChips = (cur, withTable) => `<div class="filters" role="tablist" aria-label="Group the summary">${[...(withTable ? [["table", "Table"]] : []), ["skill", "By skill"], ["country", "By country"]].map(([k, l]) => `<button class="chip" data-act="m-rgroup" data-id="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</div>`;
+  function rSummary(res, group, compact) {
+    const T = rTotals(res);
+    const head = `<div class="stats" style="margin:0"><div class="stat"><b class="num">${T.skills}</b><span>Skills</span></div><div class="stat"><b class="num">${T.countries}</b><span>Countries joining</span></div>
+      <div class="stat"><b class="num">${T.competitors}</b><span>Competitors</span></div><div class="stat"><b class="num">${T.entries}</b><span>Entries</span></div></div>`;
+    const groups = rGroups({ queue: res.queue });
+    if (compact) { // phone-friendly lists for the ballot
+      if (group === "country") return `${head}<div class="clist">${COUNTRIES.map(([c, n]) => { let comp = 0, ent = 0;
+        const chips = groups.map((g) => g.ids.map((id) => { const x = (res.answers[id] || {})[c]; if (!x || !x.join) return ""; const k = rSkill(id); ent += x.count; comp += rTeam(k) ? x.count * (Number(k.teamSize) || 1) : x.count;
+          return `<span class="jn"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
+        return `<div class="ci"><div class="h">${flagImg(c, "sm")}<b>${esc(n)}</b><small>${ent ? `${comp} competitors · ${ent} entries` : "No entries"}</small></div>${chips ? `<div class="joiners">${chips}</div>` : ""}</div>`; }).join("")}</div>`;
+      return `${head}<div class="clist">${groups.map((g) => `<div class="sec">${esc(g.sector)}</div>${g.ids.map((id) => { const k = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
+        const ent = j.reduce((t, [, x]) => t + x.count, 0), comp = rTeam(k) ? ent * (Number(k.teamSize) || 1) : ent;
+        return `<div class="ci"><div class="h"><b>${esc(k.name)}</b><small>${comp} competitor${comp === 1 ? "" : "s"}${rTeam(k) ? ` · ${ent} team${ent === 1 ? "" : "s"}` : ""}</small></div>
+          <div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn">${flagImg(c, "sm")}<b>${c}</b>${rTeam(k) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted" style="font-size:13px">No country joined</span>`}</div></div>`; }).join("")}`).join("")}</div>`;
+    }
+    if (group === "country") {
+      const rows = COUNTRIES.map(([c, n]) => {
+        let comp = 0, ent = 0, sk = 0;
+        const chips = groups.map((g) => g.ids.map((id) => { const x = (res.answers[id] || {})[c]; if (!x || !x.join) return ""; const k = rSkill(id);
+          ent += x.count; comp += rTeam(k) ? x.count * (Number(k.teamSize) || 1) : x.count; sk++;
+          return `<span class="jn" title="${esc(g.sector)} · ${esc(rAns(k, x))}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
+        return `<tr><td><div class="filters" style="flex-wrap:nowrap;gap:8px">${flagImg(c, "sm")}<b>${esc(n)}</b></div></td>
+          <td><div class="joiners">${chips || `<span class="muted">Did not join any skill</span>`}</div></td>
+          <td class="num"><b>${sk}</b></td><td class="num"><b>${comp}</b></td><td class="num">${ent}</td></tr>`; }).join("");
+      return `${head}<div class="tablebox"><table class="mx"><thead><tr><th>Country</th><th style="text-align:left">Skills joined (competitors, or Team)</th><th>Skills</th><th>Competitors</th><th>Entries</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }
+    const rows = groups.map((g) => `<tr class="sec"><td colspan="4">${esc(g.sector)}</td></tr>${g.ids.map((id) => { const sk = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
+      const ent = j.reduce((t, [, x]) => t + x.count, 0), comp = rTeam(sk) ? ent * (Number(sk.teamSize) || 1) : ent;
+      return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}</span></td>
+        <td><div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn" title="${esc(countryName(c))}: ${esc(rAns(sk, x))}">${flagImg(c, "sm")}<b>${c}</b>${rTeam(sk) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted">No country joined</span>`}</div></td>
+        <td class="num"><b>${comp}</b>${rTeam(sk) ? `<span class="sub">${ent} team${ent === 1 ? "" : "s"}</span>` : ""}</td><td><span class="pill ${rDemand(sk, ent).cls}">${esc(rDemand(sk, ent).label)}</span></td></tr>`; }).join("")}`).join("");
+    return `${head}<div class="tablebox"><table class="mx"><thead><tr><th>Skill</th><th style="text-align:left">Countries joining (competitors)</th><th>Competitors</th><th>Demand</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function mAdoptBlock(a) {
+    if (!a.adoptionOf || !a.results) return "";
+    const g = M.rgroup === "country" ? "country" : "skill";
+    return `<div class="adopt"><div class="k">Summary for adoption</div>${rGroupChips(g, false)}${rSummary(a.results, g, true)}</div>`;
+  }
+
   /* central: the Chair's console */
   function mRound(m) {
     const it = rItem(m);
     if (!it) return `<div class="panel"><h2>Provisional registration round</h2><p class="muted" style="margin:0">The Chair calls each skill, sector by sector and A to Z, and every present country answers whether it joins and with how many competitors (up to 2 in an individual skill, 1 team in a team skill). When you confirm the round, the answers become Provisional entries.</p>
       <div class="factions"><button class="btn primary" data-act="m-round-new">＋ Add a registration round to the agenda</button></div></div>`;
-    const live = m.status === "live", locked = !!it.confirmed, cur = it.current, anyAns = (it.queue || []).some((id) => rSum(it, id).answered);
+    const adoption = it.adoptionId ? m.agenda.find((x) => x.id === it.adoptionId) : null;
+    const live = m.status === "live", locked = !!it.confirmed || !!adoption, cur = it.current, anyAns = (it.queue || []).some((id) => rSum(it, id).answered);
     const others = m.agenda.filter(isRound);
     const nextId = (() => { const from = cur ? it.queue.indexOf(cur) : -1; return it.queue.slice(from + 1).find((id) => it.rounds[id].status === "pending") || it.queue.find((id) => it.rounds[id].status === "pending") || null; })();
     const queue = rGroups(it).map((g) => `<h4>${esc(g.sector)}</h4>${g.ids.map((id) => { const sk = rSkill(id), r = it.rounds[id], s = rSum(it, id);
@@ -1079,36 +1128,58 @@
         <div class="resp">${tiles}</div>
         <div class="factions"><button class="btn" data-act="m-round-act" data-id="close">■ Close this skill</button>
           <button class="btn primary" data-act="m-round-act" data-id="next">${nextId ? `Close and call next: ${esc(rSkill(nextId).name)} ▶` : "Close: last skill"}</button></div></section>`;
+    } else if (adoption && !it.confirmed) {
+      const ok = adoption.status === "closed" && adoption.decision === "approved";
+      main = `<section class="panel"><h2>With the members for adoption</h2>
+        <p class="muted" style="margin:0">Every skill has been called. Item ${adoption.no}, <b>${esc(adoption.title)}</b>, asks the members to adopt the summary below. Answers can no longer change${adoption.voted ? "" : "; delete that item to reopen the round"}.</p>
+        <div class="filters">${mItemPill(adoption)}${adoption.voted ? `<span class="muted">${adoption.voted} of ${m.present} voted · ${M_ORDER.map((k) => `${esc(adoption.options[k])} ${adoption.tally[k]}`).join(" · ")}</span>` : ""}</div>
+        <div class="factions">${adoption.status === "pending" ? `<button class="btn green" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="open" ${live ? "" : "disabled"}>▶ Open voting on adoption</button>` : ""}
+          ${adoption.status === "open" ? `<button class="btn primary" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="closed">■ Close voting</button>` : ""}
+          ${adoption.status === "closed" ? `<label class="fl" style="min-width:240px">Decision of the Committee<select data-change="m-decision" data-id="${esc(adoption.id)}"><option value="">— Record the decision —</option>${Object.entries(M_DECISION).map(([k, l]) => `<option value="${k}" ${adoption.decision === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}</div>
+        ${ok ? `<div class="note">Adopted by the members. Press <b>Create entries</b> under the summary to create all Provisional entries.</div>` : ""}</section>`;
     } else if (locked) {
-      main = `<section class="panel"><h2>Round confirmed</h2><div class="note">${it.confirmed.created} Provisional entr${it.confirmed.created === 1 ? "y was" : "ies were"} created${it.confirmed.upgraded ? ` and ${it.confirmed.upgraded} earlier entr${it.confirmed.upgraded === 1 ? "y was" : "ies were"} moved to Provisional` : ""} on ${fmtWhen(it.confirmed.at)}. Hosts now review them under Entry decisions.</div>
+      main = `<section class="panel"><h2>Round confirmed</h2><div class="note">${it.confirmed.created} Provisional entr${it.confirmed.created === 1 ? "y was" : "ies were"} created${it.confirmed.upgraded ? ` and ${it.confirmed.upgraded} earlier entr${it.confirmed.upgraded === 1 ? "y was" : "ies were"} moved to Provisional` : ""} on ${fmtWhen(it.confirmed.at)}, after the members adopted the results${(() => { const ad = m.agenda.find((x) => x.id === it.confirmed.adoption); return ad ? ` (item ${ad.no})` : ""; })()}. Hosts now review them under Entry decisions.</div>
         ${(it.confirmed.review || []).length ? `<div class="note warn"><b>Check these countries' earlier entries:</b><ul style="margin:6px 0 0">${it.confirmed.review.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
         <p class="muted" style="margin:0">Countries that were absent register in the Entries tab while the Provisional stage is open.</p></section>`;
     } else {
       const done = rCalled(it), total = (it.queue || []).length;
       main = `<section class="panel"><h2>${done ? `${done} of ${total} skills called` : "Ready to start"}</h2>
-        <p class="muted" style="margin:0">${nextId ? `Next skill: <b>${esc(rSkill(nextId).name)}</b> (${esc(rSkill(nextId).sector || "No sector")}). Countries answer on their own screens; you can also record an answer for a present country.` : "Every skill has been called. Check the results below, then confirm to create the entries."}</p>
+        <p class="muted" style="margin:0">${nextId ? `Next skill: <b>${esc(rSkill(nextId).name)}</b> (${esc(rSkill(nextId).sector || "No sector")}). Countries answer on their own screens; you can also record an answer for a present country.` : "Every skill has been called. Review the summary below by skill or by country, then put it to the members for final approval and adoption. The entries are created once they adopt it."}</p>
         ${!live ? `<div class="note warn">Start the meeting to call skills.</div>` : ""}
         <div class="factions">${!anyAns ? `<button class="btn" data-act="m-round-act" data-id="refresh" title="Use after changing skills or sectors">Rebuild the list of skills</button>` : ""}
-          ${nextId ? `<button class="btn green" data-act="m-round-act" data-id="next" ${live ? "" : "disabled"}>▶ Call ${done ? "next" : "first"} skill: ${esc(rSkill(nextId).name)}</button>` : ""}</div></section>`;
+          ${nextId ? `<button class="btn green" data-act="m-round-act" data-id="next" ${live ? "" : "disabled"}>▶ Call ${done ? "next" : "first"} skill: ${esc(rSkill(nextId).name)}</button>` : anyAns ? `<button class="btn primary" data-act="m-round-adopt">Put the results to the members for adoption</button>` : ""}</div></section>`;
     }
     return `${others.length > 1 ? `<div class="filters">${others.map((a) => `<button class="chip" data-act="m-round-pick" data-id="${esc(a.id)}" aria-pressed="${a.id === it.id}">Item ${a.no}: ${esc(a.title)}</button>`).join("")}</div>` : ""}
       <div class="rr"><div class="queue">${queue || `<div class="empty">No skills in this round.</div>`}</div><div style="display:grid;gap:18px">${main}</div></div>
       ${mRoundMatrix(m, it)}`;
   }
   function mRoundMatrix(m, it) {
+    const group = ["table", "skill", "country"].includes(M.rgroup) ? M.rgroup : "table";
+    const adoption = it.adoptionId ? m.agenda.find((x) => x.id === it.adoptionId) : null, adopted = !!(adoption && adoption.status === "closed" && adoption.decision === "approved");
+    const allCalled = !(it.queue || []).some((id) => it.rounds[id].status !== "closed");
     let entries = 0, competitors = 0;
     const rows = rGroups(it).map((g) => `<tr class="sec"><td colspan="${COUNTRIES.length + 3}">${esc(g.sector)}</td></tr>${g.ids.map((id) => {
       const sk = rSkill(id), r = it.rounds[id], s = rSum(it, id), d = rDemand(sk, s.entries); entries += s.entries; competitors += s.competitors;
       return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}${r.status === "pending" ? " · not called yet" : r.status === "open" ? " · answering" : ""}</span></td>
         ${COUNTRIES.map(([c]) => { const x = (r.answers || {})[c]; return `<td><span class="c ${!x ? "q" : !x.join ? "n" : rTeam(sk) ? "t" : "j"}">${x ? rShort(sk, x) : ""}</span></td>`; }).join("")}
         <td class="num"><b>${s.competitors}</b></td><td>${r.status === "pending" ? "" : `<span class="pill ${d.cls}">${esc(d.label)}</span>`}</td></tr>`; }).join("")}`).join("");
-    const can = !it.confirmed && !it.current && entries > 0;
-    return `<div class="panel"><div class="panel-head"><div><h2>Results</h2><span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet</span></div>
-      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">⬇ Export CSV</a>
-        ${it.confirmed ? `<span class="pill good">Entries created</span>` : `<button class="btn primary" data-act="m-round-confirm" ${can ? "" : "disabled"} title="${it.current ? "Close the skill in hand first" : entries ? "" : "No country has joined a skill yet"}">Create ${entries} Provisional entr${entries === 1 ? "y" : "ies"}</button>`}</div></div>
+    const can = !it.confirmed && adopted && entries > 0;
+    const why = it.current ? "Close the skill in hand first" : !allCalled ? "Call every skill first" : !adoption ? "Put the results to the members for adoption first" : !adopted ? "The members have not adopted the results yet" : "";
+    const action = it.confirmed ? `<span class="pill good">Entries created</span>`
+      : allCalled && !adoption && entries ? `<button class="btn primary" data-act="m-round-adopt">Put to the members for adoption</button>`
+      : `<button class="btn primary" data-act="m-round-confirm" ${can ? "" : "disabled"} title="${esc(why)}">Create ${entries} Provisional entr${entries === 1 ? "y" : "ies"}</button>`;
+    const steps = `<ol class="steps"><li class="${allCalled ? "done" : "now"}">Call every skill <small>${rCalled(it)} of ${(it.queue || []).length}</small></li>
+      <li class="${adoption ? "done" : allCalled ? "now" : ""}">Put to the members</li>
+      <li class="${adopted ? "done" : adoption ? "now" : ""}">Members adopt <small>${adoption ? (adoption.decision ? esc(M_DECISION[adoption.decision]) : adoption.status === "open" ? "voting open" : adoption.status === "closed" ? "decision to record" : "item " + adoption.no) : ""}</small></li>
+      <li class="${it.confirmed ? "done" : adopted ? "now" : ""}">Create entries</li></ol>`;
+    const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}</span>`;
+    const top = `<div class="panel"><div class="panel-head"><div><h2>Summary</h2>${legend}</div>
+      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">⬇ Export CSV</a>${action}</div></div>${steps}${rGroupChips(group, true)}`;
+    if (group !== "table") return `${top}${rSummary(rResults(it), group)}</div>`;
+    return `${top}
       <div class="tablebox"><table class="mx"><thead><tr><th>Skill</th>${COUNTRIES.map(([c, n]) => `<th title="${esc(n)}">${c}</th>`).join("")}<th>Competitors</th><th>Demand</th></tr></thead><tbody>${rows}</tbody>
         <tfoot><tr><td><b>Total</b></td><td colspan="${COUNTRIES.length}"></td><td class="num"><b>${competitors}</b></td><td><span class="muted">${entries} entr${entries === 1 ? "y" : "ies"}</span></td></tr></tfoot></table></div>
-      ${it.confirmed ? "" : `<p class="muted" style="margin:0;font-size:14px">Nothing is entered until you press <b>Create entries</b>: then each competitor (or team) becomes one Provisional entry with the decision Pending, all at once. A country's earlier entries in a skill count toward its answer.</p>`}</div>`;
+      ${it.confirmed ? "" : `<p class="muted" style="margin:0;font-size:14px">Nothing is entered until the members adopt the results and you press <b>Create entries</b>: then each competitor (or team) becomes one Provisional entry with the decision Pending, all at once. A country's earlier entries in a skill count toward its answer.</p>`}</div>`;
   }
   function mRoundRecordForm(m, c) {
     const it = rItem(m), sk = rSkill(it.current), x = (it.rounds[it.current].answers || {})[c];
@@ -1240,13 +1311,15 @@
     else if (a === "m-select") { M.id = id; M.preview = null; render(true); if (M.tab === "country") mLoadPreview(); }
     else if (a === "m-tab") { M.tab = id; render(true); if (id === "country") mLoadPreview(); }
     else if (a === "m-round-new") { const r = await api("POST", `/api/meetings/${mid}/agenda`, { kind: "registration" }, "Registration round added"); if (r) { M.roundId = r.id; M.tab = "round"; render(true); } }
+    else if (a === "m-rgroup") { M.rgroup = id; render(true); }
+    else if (a === "m-round-adopt") { const it = rItem(m); const r = await api("POST", `${iurl(it.id)}/adoption`, {}, "Put to the members for adoption"); if (r) render(true); }
     else if (a === "m-round-pick") { M.roundId = id; M.tab = "round"; render(true); }
     else if (a === "m-round-open") { const it = rItem(m); await api("POST", `${iurl(it.id)}/round`, { action: "open", skillId: id }); }
     else if (a === "m-round-act") { const it = rItem(m);
       if (id === "next" || id === "close") { const s = rSum(it, it.current || ""); if (it.current && s.answered < m.present && !confirm(`${m.present - s.answered} present countr${m.present - s.answered === 1 ? "y has" : "ies have"} not answered. Close ${rSkill(it.current).name} anyway?`)) return; }
       await api("POST", `${iurl(it.id)}/round`, { action: id }, id === "refresh" ? "List of skills rebuilt" : ""); }
     else if (a === "m-round-confirm") { const it = rItem(m), n = it.queue.reduce((t, x) => t + rSum(it, x).entries, 0);
-      if (!confirm(`Create ${n} Provisional entr${n === 1 ? "y" : "ies"} from this round? The round is then locked.`)) return;
+      if (!confirm(`The members adopted the results. Create ${n} Provisional entr${n === 1 ? "y" : "ies"} now?`)) return;
       const r = await api("POST", `${iurl(it.id)}/confirm`, {}, ""); if (r) toast(`${r.created} entr${r.created === 1 ? "y" : "ies"} created${r.upgraded ? `, ${r.upgraded} moved to Provisional` : ""}`); }
     else if (a === "m-round-record") mRoundRecordForm(m, id);
     else if (a === "m-round-join") { const d = M.rdrafts[id]; if (d) { d.join = t.dataset.v === "1"; render(true); } }

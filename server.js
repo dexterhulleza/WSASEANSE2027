@@ -691,6 +691,8 @@ function meetingView(m, user, asCountry) {
       agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
         ...(a.kind === 'registration' ? { summary: roundSummary(a) } : {}) })) };
   }
+  // the item that puts a round to the members carries every answer, so each member sees what it adopts
+  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); return r ? roundResults(r) : null; };
   const c = asCountry || user.country, s = m.settings;
   const open = m.agenda.find((a) => a.status === 'open') || null;
   const lastClosed = open ? null : m.agenda.filter((a) => a.status === 'closed' && a.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0] || null;
@@ -704,7 +706,7 @@ function meetingView(m, user, asCountry) {
       // the totals per skill are on the projector and become visible here once a skill closes
       const sum = roundSummary(a);
       agenda.push({ id: a.id, no: i + 1, kind: 'registration', title: a.title, description: a.description, choiceSet: 'none', status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
-        queue: a.queue, current: a.current, confirmed: a.confirmed ? { at: a.confirmed.at } : null, myVote: null, options: {}, decision: '',
+        queue: a.queue, current: a.current, confirmed: a.confirmed ? { at: a.confirmed.at } : null, myVote: null, options: {}, decision: '', adoptionId: a.adoptionId || null,
         rounds: Object.fromEntries((a.queue || []).map((id) => { const r = a.rounds[id] || { answers: {} };
           return [id, { status: r.status, mine: (r.answers || {})[c] || null, answered: s.showProgress || r.status === 'closed' ? Object.keys(r.answers || {}).length : null,
             total: r.status === 'closed' ? sum[id] : null }]; })) });
@@ -716,6 +718,7 @@ function meetingView(m, user, asCountry) {
       decision: s.results !== 'hidden' || show || a.choiceSet === 'none' ? a.decision || '' : '',
       voted: (a.status === 'open' && s.showProgress) || show ? Object.keys(votes).length : null,
       tally: show ? tallyOf(a) : null,
+      adoptionOf: a.adoptionOf || null, results: a.adoptionOf ? resultsFor(a) : null,
       votes: show && s.showBreakdown ? votes : null,
       myVote });
   });
@@ -866,6 +869,7 @@ route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
   const m = getMeeting(params.id), it = itemOf(m, params.item);
   if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
   if (it.kind === 'registration' && (hasAnswers(it) || it.confirmed)) fail(409, 'Countries have answered in this round, so it cannot be deleted.');
+  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r) delete r.adoptionId; }
   m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
   return { ok: true };
@@ -943,6 +947,9 @@ function newRound(st) {
   const queue = roundQueue(st);
   return { queue, current: null, rounds: Object.fromEntries(queue.map((id) => [id, { status: 'pending', answers: {} }])), confirmed: null };
 }
+const roundResults = (it) => ({ round: it.id, queue: it.queue || [],
+  answers: Object.fromEntries((it.queue || []).map((id) => [id, Object.fromEntries(Object.entries(((it.rounds || {})[id] || {}).answers || {}).map(([c, a]) => [c, { join: a.join, count: a.count }]))])) });
+const adoptionOf = (m, it) => (it.adoptionId && m.agenda.find((a) => a.id === it.adoptionId)) || null;
 function roundOf(it) { if (it.kind !== 'registration') fail(400, 'This agenda item is not a registration round.'); return it; }
 const skillLabel = (id) => { const sk = store.get('skills', id); return sk ? `${sk.host} ${sk.name}` : id; };
 function roundSummary(it) {
@@ -962,6 +969,7 @@ route('POST', '/api/meetings/:id/agenda/:item/round', ({ user, params, body }) =
   needCentral(user);
   const m = getMeeting(params.id), it = roundOf(itemOf(m, params.item)), act = body.action;
   if (it.confirmed) fail(409, 'This round is confirmed and its entries were created. It can no longer change.');
+  if (adoptionOf(m, it)) fail(409, 'The results have been put to the members for adoption. Delete the adoption item (possible while no one has voted) to change the round.');
   const close = (id) => { const r = it.rounds[id]; if (r && r.status === 'open') { r.status = 'closed'; r.closedAt = Date.now(); } };
   const open = (id) => {
     needLive(m);
@@ -1022,12 +1030,40 @@ route('POST', '/api/meetings/:id/agenda/:item/answer', ({ user, params, body }) 
   return { ok: true };
 });
 
+// Once every skill has been called, the Chair puts the results to the members:
+// a normal voting item placed after the round. Entries are created only after
+// the Committee records the decision Approved on it.
+route('POST', '/api/meetings/:id/agenda/:item/adoption', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = roundOf(itemOf(m, params.item));
+  if (it.confirmed) fail(409, 'This round is already confirmed.');
+  if (adoptionOf(m, it)) fail(409, 'The results are already on the agenda for adoption.');
+  if (it.current) fail(409, 'Close the skill in hand first.');
+  const left = (it.queue || []).filter((id) => it.rounds[id].status !== 'closed').length;
+  if (left) fail(409, `${left} skill${left === 1 ? ' has' : 's have'} not been called yet. Call every skill before putting the results to the members.`);
+  if (!hasAnswers(it)) fail(409, 'No country has answered yet.');
+  const sum = roundSummary(it), entries = Object.values(sum).reduce((t, x) => t + x.entries, 0), competitors = Object.values(sum).reduce((t, x) => t + x.competitors, 0);
+  const countries = new Set(Object.values(it.rounds).flatMap((r) => Object.entries(r.answers || {}).filter(([, a]) => a.join).map(([c]) => c))).size;
+  const ad = { id: newId(), title: str(body.title, 200) || 'Adoption of the Provisional registration results',
+    description: `Proposal: adopt the results of the Provisional registration round as Provisional entries: ${competitors} competitors in ${entries} entr${entries === 1 ? 'y' : 'ies'} from ${countries} countr${countries === 1 ? 'y' : 'ies'}, across ${it.queue.length} skills. The summary by skill and by country is shown with this item.`,
+    choiceSet: 'approve', labels: { yes: 'Adopt', abstain: 'Abstain', no: 'Do not adopt' }, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, adoptionOf: it.id };
+  m.agenda.splice(m.agenda.indexOf(it) + 1, 0, ad);
+  it.adoptionId = ad.id;
+  if (it.status === 'open') closeItem(it);
+  saveMeeting(m);
+  changed(user, 'CENTRAL', 'Put registration results to the members', `${m.title} · item ${itemNo(m, ad)}`);
+  return { ok: true, id: ad.id };
+});
+
 route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
   needCentral(user);
   const m = getMeeting(params.id), it = roundOf(itemOf(m, params.item));
   if (it.confirmed) fail(409, 'This round is already confirmed.');
   if (it.current) fail(409, 'Close the skill in hand first.');
   if (!hasAnswers(it)) fail(409, 'No country has answered yet.');
+  const ad = adoptionOf(m, it);
+  if (!ad) fail(409, 'Put the results to the members for adoption first.');
+  if (ad.status !== 'closed' || ad.decision !== 'approved') fail(409, `The members have not adopted the results yet. Close voting on item ${itemNo(m, ad)} and record the decision Approved.`);
   const all = store.all('entries'), now = Date.now(), tag = `Registered at ${m.title}`;
   let created = 0, upgraded = 0; const review = [];
   db.exec('BEGIN');
@@ -1049,7 +1085,7 @@ route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
         if (mine.length > want) review.push(`${c} ${sk.name}: ${mine.length} earlier entr${mine.length === 1 ? 'y' : 'ies'}, answered ${a.join ? want : 'not joining'}`);
       }
     }
-    it.confirmed = { at: now, by: user.id, created, upgraded, review };
+    it.confirmed = { at: now, by: user.id, created, upgraded, review, adoption: ad.id };
     it.status = 'closed'; it.closedAt = now;
     saveMeeting(m);
     db.exec('COMMIT');
