@@ -35,7 +35,9 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 
 **Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or answer in the registration round. When no agenda item is open, the screen goes to **standby**: a clock, "Please stand by", the next agenda item (if the agenda is shown to countries) and the last result folded away below. It wakes up by itself when the Chair opens the next item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
 
-Only one meeting can be in session at a time. A meeting with recorded votes cannot be deleted.
+Only one meeting can be in session at a time.
+
+**Deleting a meeting.** Use **Delete meeting** in the meeting's ⋯ menu. Any meeting can be deleted, but not while it is in session: close it first (the dialog offers to). An upcoming meeting with nothing recorded is deleted after one confirmation. A meeting with a record (votes, decisions, attendance, registration answers or an officials draw) shows what will be lost and a link to download the minutes (CSV), and the meeting's title must be typed to confirm. Entries, skill statuses and officials that the meeting already created stay in the registry. The deletion, with what the meeting held, is noted in the change log.
 
 **Next meeting.** Press **New meeting** (or **New meeting with this agenda** in a meeting's ⋯ menu). The form suggests the next title (for example *2nd* → *3rd Organizing Committee Meeting*) and the same venue. Under **Agenda** it offers to copy the agenda of the most recent meeting, or of any other meeting, or to start empty. Tick the items to copy (All / None). Optionally, it also copies the country screen and projector settings. To add items from an earlier meeting to a meeting that already exists, use **Copy from a meeting** in *Agenda & voting*.
 
