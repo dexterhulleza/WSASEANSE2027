@@ -704,7 +704,7 @@ function meetingView(m, user, asCountry) {
   const head = { id: m.id, title: m.title, date: m.date || '', venue: m.venue || '', status: m.status, notice: m.notice || '',
     attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
   if (isCentral(user) && !asCountry) {
-    return { ...head, attendance: m.attendance,
+    return { ...head, attendance: m.attendance, records: meetingRecords(m),
       agenda: m.agenda.map((a0, i) => { const a = a0.kind === 'registration' ? effRound(a0) : a0; return { ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
         ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a0), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a0, id, effAnswers(a0, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) }; }) };
   }
@@ -813,12 +813,27 @@ route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
   changed(user, 'CENTRAL', what, m.title);
   return { ok: true };
 });
-route('DELETE', '/api/meetings/:id', ({ user, params }) => {
+// what a meeting holds that would be lost with it
+function meetingRecords(m) {
+  const votes = m.agenda.reduce((t, a) => t + Object.keys(a.votes || {}).length, 0);
+  const decisions = m.agenda.filter((a) => a.decision).length;
+  const rounds = m.agenda.filter((a) => a.kind === 'registration' && (hasAnswers(a) || a.confirmed)).length;
+  const draws = m.agenda.filter((a) => a.kind === 'officials' && ((a.draws || []).length || a.recorded)).length;
+  const present = Object.values(m.attendance || {}).filter((x) => x && x.present).length;
+  const parts = [votes && `${votes} vote${votes === 1 ? '' : 's'}`, decisions && `${decisions} decision${decisions === 1 ? '' : 's'}`,
+    rounds && `${rounds} registration round${rounds === 1 ? '' : 's'} with answers`, draws && `${draws} skill officials draw${draws === 1 ? '' : 's'}`,
+    present && `attendance of ${present} countr${present === 1 ? 'y' : 'ies'}`].filter(Boolean);
+  return { any: parts.length > 0, text: parts.join(', '), votes, decisions, rounds, draws, present };
+}
+route('DELETE', '/api/meetings/:id', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id);
-  if (m.agenda.some((a) => Object.keys(a.votes || {}).length || (a.kind === 'registration' && (hasAnswers(a) || a.confirmed)) || (a.kind === 'officials' && (a.draws || []).length))) fail(409, 'Votes or registration answers have been recorded in this meeting, so it cannot be deleted.');
+  if (m.status === 'live') fail(409, 'The meeting is in session. Close it before deleting it.');
+  const rec = meetingRecords(m);
+  // a meeting with a record (votes, answers, draws, attendance) is deleted only when its title is typed to confirm
+  if (rec.any && str(body.confirm, 200) !== m.title.trim()) fail(409, `This meeting has a record (${rec.text}). Type its title to confirm the deletion.`);
   store.del('meetings', m.id);
-  changed(user, 'CENTRAL', 'Deleted meeting', m.title);
+  changed(user, 'CENTRAL', 'Deleted meeting', `${m.title}${m.date ? ` (${m.date})` : ''} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'}${rec.any ? ` · ${rec.text}` : ''}`);
   return { ok: true };
 });
 route('GET', '/api/meetings/:id/preview/:c', ({ user, params }) => {

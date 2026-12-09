@@ -180,3 +180,23 @@ test('a new meeting can copy the agenda of an earlier one; copies start fresh', 
   assert.equal(me.agenda[0].title, 'Welcome remarks'); assert.equal(me.agenda[0].choiceSet, 'none');
   for (const id of [r.data.id, all.data.id, e]) assert.equal((await central('DELETE', `/api/meetings/${id}`)).status, 200);
 });
+
+test('any meeting can be deleted once closed; one with a record needs its title typed to confirm', async () => {
+  const m = await meeting(central);
+  assert.equal(m.records.any, true); assert.ok(m.records.votes > 0); assert.match(m.records.text, /votes?/);
+  assert.equal((await ph('DELETE', `/api/meetings/${mid}`, { confirm: m.title })).status, 403);
+  assert.equal((await central('DELETE', `/api/meetings/${mid}`)).status, 409, 'no confirmation');
+  assert.equal((await central('DELETE', `/api/meetings/${mid}`, { confirm: 'wrong title' })).status, 409);
+  // a live meeting must be closed first
+  const live = (await central('POST', '/api/meetings', { title: 'Live one' })).data.id;
+  assert.equal((await central('PUT', `/api/meetings/${live}`, { status: 'live' })).status, 200);
+  assert.equal((await central('DELETE', `/api/meetings/${live}`)).status, 409);
+  assert.equal((await central('PUT', `/api/meetings/${live}`, { status: 'closed' })).status, 200);
+  assert.equal((await central('DELETE', `/api/meetings/${live}`)).status, 200, 'no record: no confirmation needed');
+  // with the title typed, the meeting and its record go; the log keeps a note of it
+  assert.equal((await central('DELETE', `/api/meetings/${mid}`, { confirm: m.title })).status, 200);
+  const st = (await central('GET', '/api/state')).data;
+  assert.ok(!st.meetings.some((x) => x.id === mid));
+  const entry = st.log.find((l) => l.action === 'Deleted meeting' && l.detail && l.detail.includes(m.title));
+  assert.ok(entry, 'logged'); assert.match(entry.detail, /votes?/);
+});

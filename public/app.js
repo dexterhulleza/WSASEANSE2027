@@ -303,7 +303,7 @@
         <div class="factions">${o.cancel === false ? "" : `<button type="button" class="btn" data-dlg="0">${esc(o.cancel || "Cancel")}</button>`}<button type="button" class="btn ${o.danger ? "dangerfill" : "primary"}" data-dlg="1">${esc(o.ok || "OK")}</button></div></div>`;
       d.hidden = false;
       const done = (v) => { d.hidden = true; d.innerHTML = ""; d.onclick = null; document.removeEventListener("keydown", key, true); if (prev && prev.focus && document.contains(prev)) prev.focus(); resolve(v); };
-      const ok = () => { if (!o.input) return done(true); const v = $("#dlg-in").value.trim(); if (!v) { const e = $("#dlg-err"); e.textContent = o.input.required || "This is required."; e.hidden = false; $("#dlg-in").setAttribute("aria-invalid", "true"); $("#dlg-in").focus(); return; } done(v); };
+      const ok = () => { if (!o.input) return done(true); const v = $("#dlg-in").value.trim(); if (!v || (o.input.match !== undefined && v !== o.input.match)) { const e = $("#dlg-err"); e.textContent = !v ? o.input.required || "This is required." : o.input.mismatch || "That does not match."; e.hidden = false; $("#dlg-in").setAttribute("aria-invalid", "true"); $("#dlg-in").focus(); return; } done(v); };
       const key = (e) => {
         if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
         else if (e.key === "Enter" && !e.shiftKey && (!o.input || e.target.id === "dlg-in")) { e.preventDefault(); e.stopImmediatePropagation(); ok(); }
@@ -1325,7 +1325,6 @@
     const head = `<div class="pagehead"><div><h1>Meetings</h1>${intro("Organizing Committee meetings: roll call, voting and decisions.", "Each member country votes once per item from its Country Secretariat accounts. Open one item at a time; the countries' screens follow the open item. The <b>Next step</b> button always shows what to do next.")}</div></div>${list}`;
     if (!m) return head + emptyHint("No meetings yet.", "Create one with <b>New meeting</b>, then add the agenda.");
     const votable = m.agenda.filter((a) => a.choiceSet !== "none"), decided = votable.filter((a) => a.status === "closed").length;
-    const anyVotes = m.agenda.some((a) => a.voted);
     const actions = menu("Meeting actions", [
       m.status === "live" ? ["Close meeting", `data-act="m-status" data-status="closed"`, { icon: "stop" }] : "",
       m.status === "closed" ? ["Reopen meeting", `data-act="m-status" data-status="live"`, { icon: "play" }] : "",
@@ -1334,7 +1333,7 @@
       S.meetings.length > 1 ? ["Copy agenda items from…", `data-act="m-copy"`, { icon: "download" }] : "",
       ["Projector view", "", { href: "#projector", icon: "screen" }],
       ["Export CSV", "", { href: `/api/export/meeting-${esc(m.id)}.csv`, icon: "download" }],
-      anyVotes ? "" : ["Delete meeting", `data-act="m-delete" data-id="${esc(m.id)}"`, { icon: "trash", danger: true }]]);
+      ["Delete meeting", `data-act="m-delete" data-id="${esc(m.id)}"`, { icon: "trash", danger: true }]]);
     const ri = rItem(m), oi = oItem(m);
     const stats = statCards([[`${m.present}<small> / ${m.total}</small>`, "Present"], [`<em style="color:${m.quorumMet ? "var(--good)" : "var(--warn)"}">${m.quorumMet ? "Met" : "Not yet"}</em>`, `Quorum (${m.quorum}) ${tip("quorum")}`], [`${decided}<small> / ${votable.length}</small>`, "Items decided"]]);
     const title = `<div class="panel mhead"><div class="panel-head"><div><h2 style="font-size:20px">${esc(m.title)} ${mStatusPill(m)}</h2>${mWhen(m) ? `<div class="muted">${mWhen(m)}</div>` : ""}</div>
@@ -2114,7 +2113,18 @@
     else if (a === "m-new") mMeetingForm(null, id);
     else if (a === "m-copy") mCopyForm(m);
     else if (a === "m-edit") mMeetingForm(m);
-    else if (a === "m-delete") { if (!(await ask({ title: `Delete “${m.title}”?`, body: "The meeting, its agenda and its attendance are removed. This cannot be undone.", ok: "Delete meeting", danger: true }))) return; if (await api("DELETE", `/api/meetings/${mid}`, undefined, "Meeting deleted")) M.id = null; render(true); }
+    else if (a === "m-delete") {
+      if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before deleting it. Closing ends any open vote and the roll call.", ok: "Close meeting", danger: false })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }
+      const rec = m.records || {}, csv = `/api/export/meeting-${mid}.csv`;
+      const html = `<p>The meeting, its agenda${rec.any ? `, attendance, votes and decisions` : " and attendance"} are removed. This cannot be undone.</p>
+        ${rec.any ? `<p><b>This meeting has a record:</b> ${esc(rec.text)}.</p>
+        <p>Entries, skill statuses and officials it already created stay in the registry; only the meeting's own record goes. The deletion is noted in the change log.</p>
+        <p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>` : ""}`;
+      const ok = await ask({ title: `Delete “${m.title}”?`, html, ok: "Delete meeting", danger: true,
+        ...(rec.any ? { input: { label: `Type the meeting title to confirm: ${m.title}`, required: "Type the meeting title.", match: m.title.trim(), mismatch: "The title does not match." } } : {}) });
+      if (!ok) return;
+      if (await api("DELETE", `/api/meetings/${mid}`, rec.any ? { confirm: ok } : undefined, "Meeting deleted")) { M.id = null; render(true); }
+    }
     else if (a === "m-status") {
       const s = t.dataset.status, msg = s === "live" ? "Meeting started" : "Meeting closed";
       if (s === "closed" && !(await ask({ title: `Close “${m.title}”?`, body: `Any open item is closed and the roll call ends. Countries see the meeting as closed. You can reopen it later from the ⋯ menu.`, ok: "Close meeting" }))) return;
