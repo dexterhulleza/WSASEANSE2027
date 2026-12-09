@@ -227,3 +227,19 @@ test('after confirmation, late changes: a country asks, the Chair agrees and it 
   const csv = await central('GET', `/api/export/meeting-${mid}.csv`);
   assert.match(csv.data, /late change · SG Cloud Computing.*applied.*Thailand.*1 competitor → not joining/);
 });
+
+test('copying the agenda to a new meeting: the round starts fresh and its adoption item is left out', async () => {
+  const src = await meeting(central);
+  assert.ok(src.agenda.some((a) => a.adoptionOf));
+  const r = await central('POST', '/api/meetings', { title: 'Next meeting', copyFrom: mid });
+  assert.equal(r.status, 200);
+  const m2 = (await state(central)).meetings.find((m) => m.id === r.data.id);
+  assert.equal(m2.agenda.length, src.agenda.filter((a) => !a.adoptionOf).length);
+  assert.ok(!m2.agenda.some((a) => a.adoptionOf));
+  const round = m2.agenda.find((a) => a.kind === 'registration');
+  assert.ok(round); assert.notEqual(round.id, rid);
+  assert.ok(!round.confirmed); assert.equal(round.current, null); assert.deepEqual(round.late, []);
+  assert.ok(round.queue.length > 0);
+  assert.ok(Object.values(round.rounds).every((x) => !Object.keys(x.answers || {}).length), 'no answers copied');
+  assert.equal((await central('DELETE', `/api/meetings/${r.data.id}`)).status, 200);
+});

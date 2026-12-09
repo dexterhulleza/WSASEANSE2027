@@ -779,9 +779,15 @@ route('POST', '/api/meetings', ({ user, body }) => {
   const id = newId();
   const m = { id, title: '', date: '', venue: '', status: 'upcoming', notice: '', attendanceOpen: false, settings: { ...MEETING_DEFAULTS }, attendance: {}, agenda: [], createdBy: user.id, createdAt: Date.now() };
   Object.assign(m, meetingFields({ title: body.title, date: body.date, venue: body.venue }, m));
+  let src = null;
+  if (body.copyFrom) {
+    src = getMeeting(str(body.copyFrom, 40));
+    m.agenda = copyAgenda(src, body.items);
+    if (body.copySettings !== false) m.settings = { ...MEETING_DEFAULTS, ...(src.settings || {}) };
+  }
   saveMeeting(m);
-  changed(user, 'CENTRAL', 'Created meeting', m.title);
-  return { ok: true, id };
+  changed(user, 'CENTRAL', 'Created meeting', src ? `${m.title} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'} copied from ${src.title}` : m.title);
+  return { ok: true, id, copied: m.agenda.length };
 });
 route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
   needCentral(user);
@@ -871,17 +877,43 @@ function itemFields(body, it) {
   if (REMARKS_RULES.includes(body.remarksRule)) out.remarksRule = body.remarksRule;
   return out;
 }
-route('POST', '/api/meetings/:id/agenda', ({ user, params, body }) => {
-  needCentral(user);
-  const m = getMeeting(params.id);
+// a new agenda item: a plain voting item, a registration round or a skill officials item
+function makeItem(body) {
   const reg = body.kind === 'registration';
-  const it = body.kind === 'officials'
+  return body.kind === 'officials'
     ? { id: newId(), kind: 'officials', labels: null, remarksRule: 'off', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {},
       ...itemFields({ title: str(body.title, 200) || 'Skill officials: Jury Chairpersons, Chief Experts and Deputies', description: body.description }, null), choiceSet: 'none', ...newOfficials(getSettings()) }
     : reg
     ? { id: newId(), kind: 'registration', title: 'Provisional registration round', description: '', choiceSet: 'none', labels: null, remarksRule: 'off', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {},
       ...itemFields({ title: str(body.title, 200) || 'Provisional registration round', description: body.description }, null), choiceSet: 'none', ...newRound(getSettings()) }
     : { id: newId(), title: '', description: '', choiceSet: 'approve', labels: null, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, ...itemFields({ title: '', ...body }, null) };
+}
+/* Copy agenda items from another meeting. Each copy starts fresh: no votes, no
+   decision, pending. A registration round or a skill officials item gets a new
+   list of skills from today's settings. Items that put a round or the officials
+   to the members are not copied: they are added again from the round itself. */
+const copyable = (a) => !a.adoptionOf;
+function copyAgenda(src, ids) {
+  const pick = Array.isArray(ids) ? new Set(ids.map((x) => str(x, 40))) : null;
+  const list = (src.agenda || []).filter((a) => copyable(a) && (!pick || pick.has(a.id)));
+  if (pick && !list.length) fail(400, 'Choose at least one agenda item to copy.');
+  return list.map((a) => makeItem(a.kind === 'registration' || a.kind === 'officials'
+    ? { kind: a.kind, title: a.title, description: a.description || '' }
+    : { title: a.title, description: a.description || '', choiceSet: a.choiceSet, labels: a.labels || null, remarksRule: a.remarksRule }));
+}
+route('POST', '/api/meetings/:id/agenda/copy', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), src = getMeeting(str(body.from, 40));
+  if (src.id === m.id) fail(400, 'Choose another meeting to copy from.');
+  const items = copyAgenda(src, body.items);
+  if (!items.length) fail(409, `“${src.title}” has no agenda items to copy.`);
+  m.agenda.push(...items); saveMeeting(m);
+  changed(user, 'CENTRAL', 'Copied agenda items', `${m.title} · ${items.length} item${items.length === 1 ? '' : 's'} from ${src.title}`);
+  return { ok: true, copied: items.length };
+});
+route('POST', '/api/meetings/:id/agenda', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = makeItem(body);
   m.agenda.push(it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Added agenda item', `${m.title} · ${it.title}`);
   return { ok: true, id: it.id };

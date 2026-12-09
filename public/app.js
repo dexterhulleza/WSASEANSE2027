@@ -1330,6 +1330,8 @@
       m.status === "live" ? ["Close meeting", `data-act="m-status" data-status="closed"`, { icon: "stop" }] : "",
       m.status === "closed" ? ["Reopen meeting", `data-act="m-status" data-status="live"`, { icon: "play" }] : "",
       ["Edit details", `data-act="m-edit" data-id="${esc(m.id)}"`, { icon: "edit" }],
+      ["New meeting with this agenda", `data-act="m-new" data-id="${esc(m.id)}"`, { icon: "plus" }],
+      S.meetings.length > 1 ? ["Copy agenda items from…", `data-act="m-copy"`, { icon: "download" }] : "",
       ["Projector view", "", { href: "#projector", icon: "screen" }],
       ["Export CSV", "", { href: `/api/export/meeting-${esc(m.id)}.csv`, icon: "download" }],
       anyVotes ? "" : ["Delete meeting", `data-act="m-delete" data-id="${esc(m.id)}"`, { icon: "trash", danger: true }]]);
@@ -1415,7 +1417,7 @@
         <div class="ctl">${ctl}</div></div>${detail}</div>`;
     }).join("");
     return `<div class="filters"><p class="muted" style="margin:0;flex:1;min-width:240px;font-size:14px">Open one item at a time; opening an item closes any other open item. Countries can change their vote until you close it (unless switched off under Country screen).</p>
-      <button class="btn" data-act="m-round-new">${icon("plus")} Add registration round</button><button class="btn" data-act="m-off-new">${icon("plus")} Add skill officials</button><button class="btn primary" data-act="m-item-new">${icon("plus")} Add agenda item</button></div>${items || `<div class="empty">No agenda items yet.</div>`}`;
+      <button class="btn" data-act="m-round-new">${icon("plus")} Add registration round</button><button class="btn" data-act="m-off-new">${icon("plus")} Add skill officials</button>${S.meetings.length > 1 ? `<button class="btn" data-act="m-copy">${icon("download")} Copy from a meeting</button>` : ""}<button class="btn primary" data-act="m-item-new">${icon("plus")} Add agenda item</button></div>${items || (S.meetings.length > 1 ? emptyHint("No agenda items yet.", "Add items one by one, or press <b>Copy from a meeting</b> to reuse the agenda of an earlier meeting.") : `<div class="empty">No agenda items yet.</div>`)}`;
   }
   function mResults(m) {
     const rows = m.agenda.filter((a) => a.choiceSet !== "none").map((a) => { const t = a.tally, sum = t.yes + t.abstain + t.no, on = M.open.has("r-" + a.id);
@@ -1971,13 +1973,43 @@
       <p class="err" id="form-err" hidden></p>
       <div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
   }
-  function mMeetingForm(m) {
+  /* ---------- copy the agenda of another meeting ---------- */
+  const KIND_LABEL = { registration: "Registration round", officials: "Skill officials" };
+  const mCopyable = (x) => (x.agenda || []).filter((a) => !a.adoptionOf);
+  const nextTitle = (t) => { const r = /^(\d+)(st|nd|rd|th)\b/i.exec(t || ""); if (!r) return ""; const n = Number(r[1]) + 1, sfx = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"; return `${n}${sfx}${t.slice(r[0].length)}`; };
+  function mCopyItems(srcId) {
+    const src = S.meetings.find((x) => x.id === srcId);
+    if (!src) return "";
+    const list = mCopyable(src), skipped = (src.agenda || []).length - list.length;
+    if (!list.length) return `<p class="muted" style="margin:0">“${esc(src.title)}” has no agenda items to copy.</p>`;
+    return `<div class="copy-list" role="group" aria-label="Agenda items to copy">
+      <div class="filters" style="justify-content:space-between"><b style="font-size:13px">${list.length} item${list.length === 1 ? "" : "s"} to copy</b><span><button type="button" class="btn small" data-act="m-copy-all" data-on="1">All</button> <button type="button" class="btn small" data-act="m-copy-all" data-on="0">None</button></span></div>
+      ${list.map((a, i) => `<label class="chk"><input type="checkbox" name="items" value="${esc(a.id)}" checked> <span><b>${i + 1}.</b> ${esc(a.title)}${KIND_LABEL[a.kind] ? ` <span class="pill info">${KIND_LABEL[a.kind]}</span>` : a.choiceSet === "none" ? ` <span class="pill">No vote</span>` : ""}</span></label>`).join("")}
+      <p class="muted" style="margin:0;font-size:13px">Copies start fresh: pending, no votes, no decision. A registration round or skill officials item gets a new list of skills from today's settings.${skipped ? ` ${skipped} adoption item${skipped === 1 ? " is" : "s are"} left out; ${skipped === 1 ? "it is" : "they are"} added again from the round or officials item.` : ""}</p></div>`;
+  }
+  function mCopyFrom(exclude, selected) {
+    const others = S.meetings.filter((x) => x.id !== exclude);
+    return `<label class="fl">Agenda<select name="copyFrom" data-change="m-copy-from"><option value="">Start with an empty agenda</option>${others.map((x) => `<option value="${esc(x.id)}" ${x.id === selected ? "selected" : ""}>Copy from ${esc(x.title)}${x.date ? ` (${esc(x.date)})` : ""} · ${mCopyable(x).length} item${mCopyable(x).length === 1 ? "" : "s"}</option>`).join("")}</select></label>
+      <div id="copy-items">${selected ? mCopyItems(selected) : ""}</div>`;
+  }
+  function mMeetingForm(m, fromId) {
+    const src = !m && (fromId ? S.meetings.find((x) => x.id === fromId) : S.meetings[0]);
     formSheet(m ? "Edit meeting" : "New meeting", m ? m.title : "Organizing Committee", `<form class="f" data-form="m-meeting" data-id="${m ? esc(m.id) : ""}">
-      <label class="fl">Title<input type="text" name="title" required maxlength="160" value="${esc(m ? m.title : "")}" placeholder="e.g. 2nd Organizing Committee Meeting"></label>
+      <label class="fl">Title<input type="text" name="title" required maxlength="160" value="${esc(m ? m.title : (src && nextTitle(src.title)) || "")}" placeholder="e.g. 3rd Organizing Committee Meeting"></label>
       <div class="frow"><label class="fl">Date<input type="text" name="date" maxlength="80" value="${esc(m ? m.date : "")}" placeholder="e.g. 15 January 2027"></label>
-        <label class="fl">Venue<input type="text" name="venue" maxlength="120" value="${esc(m ? m.venue : "")}" placeholder="City or online"></label></div>
+        <label class="fl">Venue<input type="text" name="venue" maxlength="120" value="${esc(m ? m.venue : (src && src.venue) || "")}" placeholder="City or online"></label></div>
+      ${!m && S.meetings.length ? `${mCopyFrom(null, src ? src.id : "")}
+        <label class="chk"><input type="checkbox" name="copySettings" checked> Also copy the country screen and projector settings</label>` : ""}
       <p class="err" id="form-err" hidden></p>
       <div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">${m ? "Save" : "Create meeting"}</button></div></form>`);
+  }
+  function mCopyForm(m) {
+    const others = S.meetings.filter((x) => x.id !== m.id), first = others.find((x) => mCopyable(x).length);
+    formSheet("Copy agenda items", `Into ${m.title}`, `<form class="f" data-form="m-copy" data-id="${esc(m.id)}">
+      <p class="muted" style="margin:0">${m.agenda.length ? `The items are added after the ${m.agenda.length} item${m.agenda.length === 1 ? "" : "s"} already on the agenda.` : "The items become the agenda of this meeting."} You can reorder, edit or delete them afterwards.</p>
+      ${mCopyFrom(m.id, first ? first.id : "").replace('<option value="">Start with an empty agenda</option>', '<option value="">Choose a meeting…</option>').replace('<label class="fl">Agenda', '<label class="fl">From')}
+      <p class="err" id="form-err" hidden></p>
+      <div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Copy items</button></div></form>`);
   }
   function mAlert() {
     if (!S.me || S.isCentral) return;
@@ -2017,6 +2049,7 @@
     else if (ev.key === "?") { ev.preventDefault(); chairHelp(); }
   }
   async function meetingAct(t, a, id) {
+    if (a === "m-copy-all") { const on = t.dataset.on === "1"; t.closest("form").querySelectorAll('input[name="items"]').forEach((c) => { c.checked = on; }); return; }
     const m = S.isCentral ? mSelected() : liveMeeting();
     const mid = m ? encodeURIComponent(m.id) : "";
     const iurl = (x) => `/api/meetings/${mid}/agenda/${encodeURIComponent(x)}`;
@@ -2074,7 +2107,8 @@
     else if (a === "m-round-count") { const d = M.rdrafts[id]; if (d) { d.count = Number(t.dataset.v); render(true); } }
     else if (a === "m-round-edit") { M.editing["r:" + id] = true; delete M.rdrafts[id]; render(true); }
     else if (a === "m-round-cancel") { M.editing["r:" + id] = false; delete M.rdrafts[id]; render(true); }
-    else if (a === "m-new") mMeetingForm(null);
+    else if (a === "m-new") mMeetingForm(null, id);
+    else if (a === "m-copy") mCopyForm(m);
     else if (a === "m-edit") mMeetingForm(m);
     else if (a === "m-delete") { if (!(await ask({ title: `Delete “${m.title}”?`, body: "The meeting, its agenda and its attendance are removed. This cannot be undone.", ok: "Delete meeting", danger: true }))) return; if (await api("DELETE", `/api/meetings/${mid}`, undefined, "Meeting deleted")) M.id = null; render(true); }
     else if (a === "m-status") {
@@ -2144,9 +2178,21 @@
       return;
     }
     if (kind === "m-notice") return api("PUT", `/api/meetings/${mid}`, { notice: v("notice") }, v("notice") ? "Notice sent" : "Notice cleared");
+    if (kind === "m-copy") {
+      if (!v("copyFrom")) return fieldErr(form, "copyFrom", "Choose the meeting to copy from.");
+      const items = fd.getAll("items"); if (!items.length) return fieldErr(form, "copyFrom", "Choose at least one agenda item.");
+      const r = await api("POST", `/api/meetings/${mid}/agenda/copy`, { from: v("copyFrom"), items }, "");
+      if (r) { toast(`${r.copied} agenda item${r.copied === 1 ? "" : "s"} copied`); closeModal(); M.tab = "agenda"; render(true); }
+      return;
+    }
     if (kind === "m-meeting") {
       const body = { title: v("title"), date: v("date"), venue: v("venue") };
-      const r = form.dataset.id ? await api("PUT", `/api/meetings/${mid}`, body, "Meeting saved") : await api("POST", "/api/meetings", body, "Meeting created");
+      if (!form.dataset.id && v("copyFrom")) {
+        body.copyFrom = v("copyFrom"); body.items = fd.getAll("items"); body.copySettings = fd.get("copySettings") === "on";
+        if (!body.items.length) return fieldErr(form, "copyFrom", "Choose at least one agenda item, or start with an empty agenda.");
+      }
+      const r = form.dataset.id ? await api("PUT", `/api/meetings/${mid}`, body, "Meeting saved") : await api("POST", "/api/meetings", body, body.copyFrom ? "" : "Meeting created");
+      if (r && r.copied) toast(`Meeting created with ${r.copied} agenda item${r.copied === 1 ? "" : "s"}`);
       if (r) { if (r.id) M.id = r.id; closeModal(); render(true); }
       return;
     }
@@ -2168,6 +2214,7 @@
     }
   }
   async function meetingChange(t, k) {
+    if (k === "m-copy-from") { const box = t.form.querySelector("#copy-items"); if (box) box.innerHTML = mCopyItems(t.value); return; }
     if (k === "m-late-skill") { const team = t.selectedOptions[0] && t.selectedOptions[0].dataset.team === "1", two = t.form.querySelector('input[name="answer"][value="2"]'); if (two) { two.disabled = team; if (team && two.checked) two.checked = false; } return; }
     const m = mSelected(); if (!m) return;
     const mid = encodeURIComponent(m.id);
