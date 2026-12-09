@@ -186,7 +186,8 @@
         skills: d.skills || [], hosts: d.hosts || {}, stats: d.stats || {}, totals: d.totals || { entries: 0, countries: 0 },
         entries: d.entries || [], delegates: d.delegates || [], people: d.people || {}, users: d.users || [], log: d.log || [], meetings: d.meetings || [],
       });
-      S.ready = true; S.synced = Date.now(); syncLogo(); mAlert(); render(true);
+      S.ready = true; S.synced = Date.now(); syncLogo(); mAlert();
+      S.liveRender = true; try { render(true); } finally { S.liveRender = false; }
       if (S.isCentral && S.view === "meetings" && M.tab === "country") mLoadPreview();
       if (S.me && S.me.mustChange && !S.pwPrompted && $("#modal").hidden) { S.pwPrompted = true; passwordForm(true); }
     } catch (e) { S.ready = true; render(true); }
@@ -486,6 +487,9 @@
     if (!S.ready || !S.me) { el.innerHTML = ""; if (bar) bar.hidden = true; return; }
     const m = member();
     const role = S.isCentral ? "Central Secretariat" : m ? `${countryName(m.country)} Secretariat${isHost(m.country) ? " · Host" : ""}` : S.me.status === "pending" ? "Awaiting approval" : "No access";
+    // a live update must not rebuild the account menu while it is open: that would close it, and any open dropdown in it
+    const open = el.querySelector("details.acct[open]");
+    if (open && S.liveRender) { renderActingBar(bar); return; }
     el.innerHTML = `<span class="who-role">${esc(role)}</span>${menu("Account menu", [
       [`<b>${esc(S.me.name)}</b><span>${esc(S.me.email || "")}</span><span class="role">${esc(role)}</span>`, "", { head: true }],
       S.isCentral ? [`<label class="mact"><span>Act for a country</span><select id="acting" data-change="acting"><option value="">— Central only —</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${S.actingAs === c ? "selected" : ""}>${n}${isHost(c) ? " (host)" : ""}</option>`).join("")}</select></label>`, "", { raw: true }] : "",
@@ -493,6 +497,9 @@
       [S.big ? "Normal text size" : "Larger text", 'data-act="big-text"', { icon: "text" }],
       ["Sign out", 'data-act="logout"', { icon: "logout" }],
     ], { cls: "acct", btnCls: "avatar", face: `<span aria-hidden="true">${esc(initials(S.me.name))}</span>` })}`;
+    renderActingBar(bar);
+  }
+  function renderActingBar(bar) {
     if (bar) {
       bar.hidden = !(S.isCentral && S.actingAs);
       if (S.isCentral && S.actingAs) bar.innerHTML = `<div class="wrap">${flagImg(S.actingAs, "sm")}<span>Acting for <b>${esc(countryName(S.actingAs))}</b>: entries and delegation are changed on its behalf.</span><button type="button" class="btn small" data-act="acting-stop">Stop</button></div>`;
@@ -2318,8 +2325,9 @@
   });
   // menus and term pop-ups: one open at a time, placed on screen, closed after a choice
   document.addEventListener("click", (ev) => {
-    const sum = ev.target.closest("details.pop > summary");
-    closePops(sum ? sum.parentElement : null);
+    // keep open the menu that was clicked, on its button or inside it (e.g. a select in the account menu)
+    const sum = ev.target.closest("details.pop > summary"), inside = ev.target.closest("details.pop");
+    closePops(sum ? sum.parentElement : inside);
     const item = ev.target.closest("details.pop .mi");
     if (item) item.closest("details").open = false;
     // leaving a form with unsaved changes
