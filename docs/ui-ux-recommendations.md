@@ -1,6 +1,6 @@
 # UI/UX recommendations: responsiveness and an easier interface
 
-**Status:** recommendations for review. Nothing has been changed yet.
+**Status:** implemented, all four phases. See [What was built](#what-was-built) at the end. The findings and recommendations below are kept as they were reviewed.
 
 **How this was reviewed:** every main screen was opened in Chromium on the demo data, as a Country Secretariat (Philippines, also a host) and as the Central Secretariat. Screens were captured at three sizes:
 
@@ -109,3 +109,56 @@ The findings below come from those screenshots.
 1. **Bottom navigation on phones**, or keep the top tabs but make them shorter and scrollable? *Recommended: bottom navigation on phones and top tabs on larger screens.*
 2. **A home screen** as the first page after sign-in, instead of the Skills catalogue? *Recommended: yes, for every role.*
 3. **The Chair's console on phones:** read-only with a message, or fully usable? *Recommended: read-only under 700 px; the Chair uses a laptop.*
+
+## What was built
+
+All four phases were implemented, following the recommended answer to each of the three decisions: a bottom navigation bar on phones, a home screen for every role, and a read-only Chair's console under 700 px.
+
+| Phase | Item | What changed |
+|---|---|---|
+| 1 | 1.3 | An **account button** with the user's initials opens a menu: name, email and role, *Act for a country* (Central), *Change password*, *Larger text* and *Sign out*. While acting for a country, an amber banner says so, with **Stop**. |
+| 1 | 1.4 | Stat cards are a **2-column grid** on phones, at most four, with **More figures** for the rest. |
+| 1 | 1.5 | Accounts: one **⋯ menu** per row (Reset password, Disable or Enable, Delete), the status as a pill, and **Last sign-in** as relative time ("33 min ago", exact time on hover). |
+| 1 | 1.8 | Every date field shows the **date in words** under it ("Thursday 7 January 2027"). |
+| 1 | 3.2 | A **?** next to C1–C3, Min–Max, Places left, Against min/max, Status, Stage, Decision, General rule and Quorum opens a one-line explanation. *Places* is now **Places left** and *Demand* is **Against min/max**. |
+| 1 | 3.6 | Green means done or OK, amber needs attention, red is a problem, blue is the next step. **Close meeting** moved to the ⋯ menu as a neutral action with a confirmation. *Mark present* and *Open console* are no longer green. |
+| 1 | 6.1 | Buttons, fields, chips and icon buttons are at least **44 px** on phones. |
+| 2 | 1.1 | Under 700 px the catalogue shows **one card per skill**, grouped under **sector headers**. The host chips became a select. |
+| 2 | 1.2 | Short tab labels: **Home, Skills, Entries, Delegation, Host desk, Meetings, Central**. On phones a **bottom bar** with icons holds five places; the rest are under **More**. |
+| 2 | 1.6 | The meeting header is the title, the status and one **⋯ menu** (Close or Reopen, Edit, Projector, CSV, Delete). On phones the Chair's console is **read-only**: the Now panel, the agenda with its status and decisions, and attendance, with *Use the full console anyway*. |
+| 2 | 1.7 | On phones, entries, delegates, host skills, accounts, demand and the log show **each row as a card**, labelled by column. Tables that stay tables keep their **first column fixed**, and a **fade** at the right edge shows there is more. |
+| 3 | 3.1 | **Home** is the first page after sign-in: **What to do now** (a live meeting, entries without names, a missing Technical Delegate, entries to decide, skills without dates or limits; for Central: account requests, countries without a Technical Delegate, skills without a sector, TBD skills, entries without a decision), the **stage timeline** with days left, and four figures. |
+| 3 | 2.1 | Central has sub-pages: **Overview** (Needs attention, figures, stages, exports, delegations by country) · **Settings** · **Accounts** · **Sectors** · **Demand & decisions** · **Log**. The sub-page tabs show counts of what is waiting. |
+| 3 | 2.2 | The Host desk has sub-pages: **My skills** · **Entry decisions** (undecided entries first) · **Host information**. |
+| 3 | 2.3 | The address keeps the place: `#central/accounts`, `#meetings/officials`, `#skills?host=PH&q=cook`. A reload or a live update returns to the same sub-page, console tab, filters and search. |
+| 3 | 2.4 | Skill sheets show a breadcrumb ("Skills › Philippines"), and their header with **Close** stays at the top while scrolling; on phones a sheet fills the screen. |
+| 3 | 3.3 | Page introductions are one sentence; the rest is behind **How this works**. |
+| 3 | 3.4 | The Chair's console has one **Next step** button that follows the meeting: Start meeting → Open the roll call → Open voting → Close voting → Record the decision; in the registration round, Call the first skill → Close and call next → Put the results to the members → Create the Provisional entries; for skill officials, Draw → Confirm → Call each skill → Agreed → Put the list to the members → Record the appointments; at the end, Close meeting. Inside the console every other button is plain. |
+| 3 | 3.5 | The **stage strip** (done ✓, current, next, with dates and days left) is on Home, Entries and the Central overview. |
+| 3 | 3.7 | Empty lists say what to do next ("No entries yet. Choose **Add entry**…"; "No skills match these filters" with **Clear the filters**). |
+| 4 | 4.1 | The **Now** bar (the item in hand, how many have answered, the Next step) stays at the top of the console while scrolling. |
+| 4 | 4.2 | The 10 `confirm()` and 1 `prompt()` pop-ups are now the app's own dialogs, each saying what will happen, with a labelled button ("Close voting: 2 not voted"). Drawing the Jury Chairpersons again asks for the reason in the dialog. Escape cancels; focus stays in the dialog. |
+| 4 | 4.3 | Chair shortcuts: **N** next step, **O** open or close voting, **1–6** console tabs, **P** projector in a new window, **?** the list. |
+| 4 | 4.4 | **Projector shows**: *The open item* (as before), *Roll call*, *Registration summary* or *Skill officials*, chosen in the Now bar and saved with the meeting. |
+| 4 | 4.5 | Country screens in a meeting show **Connected · live · updated just now**. If the live connection drops it says **Connection lost. Reconnecting…**, the vote buttons are disabled, and the screen refreshes on reconnecting. |
+| 4 | 5.1 | Settings, Delegation settings and Sectors show an **Unsaved changes** bar with **Discard** and **Save**. Leaving with unsaved changes asks first, and live updates wait until the form is saved or discarded. |
+| 4 | 5.2 | Form errors appear **next to the field**, which is outlined, focused and scrolled into view. |
+| 4 | 5.3 | **Undo** for 8 seconds after marking a country absent, removing a delegate, disabling an account and changing an entry's decision. |
+| 4 | 5.4 | Toasts stay at least 4 seconds, can be dismissed, are announced to screen readers, and sit at the top of the screen on phones (above the Unsaved changes bar on larger screens). |
+| 4 | 6.2 | One stroke **icon set** replaces the emoji (✎ 🗑 🎲 ↑ ↓ ▶ ■ ＋ ⬇ ↗); every icon-only button has a tooltip and an accessible name. |
+| 4 | 6.3 | Helper text is darker (`#52607a`, at least 5.5:1 on the light backgrounds). Absent countries on the projector are less faded. |
+| 4 | 6.4 | When an item opens, closes, or the next skill is called, the change is **announced** (`aria-live`) and focus moves to the new card on the country screen. |
+| 4 | 6.5 | **Larger text** in the account menu, remembered on the device. |
+
+Server change: one meeting setting, `projector` (`auto`, `roll`, `summary` or `officials`). Everything else is in the page.
+
+![Home on a phone](ui-ux/after-1-phone-home.png)
+![The catalogue as cards on a phone](ui-ux/after-2-phone-catalogue-cards.png)
+![Entries on a phone: stage strip, compact figures, rows as cards](ui-ux/after-3-phone-entries.png)
+![Bottom navigation with More](ui-ux/after-4-phone-bottom-nav.png)
+![Central overview: needs attention](ui-ux/after-5-central-overview.png)
+![Accounts: one menu per row](ui-ux/after-6-accounts-menu.png)
+![The app's own dialog](ui-ux/after-7-app-dialog.png)
+![The Now bar with the Next step, fixed while scrolling](ui-ux/after-8-console-next-step.png)
+![Settings: field error and Unsaved changes bar](ui-ux/after-9-settings-unsaved-field-error.png)
+![Country screen: connection status](ui-ux/after-10-country-connected.png)
