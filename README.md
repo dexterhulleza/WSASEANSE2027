@@ -25,11 +25,13 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 4. **Country screen** settings decide what countries see: the full agenda or only the current item, results (never, after voting closes, or live), the per-country breakdown, the "x of y have voted" count, and whether a vote can be changed until voting closes. A preview shows exactly what a chosen country sees.
 5. **Projector view** for the room, and **CSV** export of attendance, votes and remarks (the minutes). The projector shows each country's **flag** and the **name and position of its representative**, on the roll call and on every vote. Set them under Attendance → *Representative & flag* (the flag is uploaded once and used for every meeting: SVG, PNG, JPG or WEBP up to 1 MB; without one, the country code is shown). Countries can also give the representative's name and position when they check in.
 
-**Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or the result of the last item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
+**Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or answer in the registration round. When no agenda item is open, the screen goes to **standby**: a clock, "Please stand by", the next agenda item (if the agenda is shown to countries) and the last result folded away below. It wakes up by itself when the Chair opens the next item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
 
 Only one meeting can be in session at a time. A meeting with recorded votes cannot be deleted.
 
 ![Country voting screen](docs/screenshots/country-vote.png)
+
+![Country screen on standby](docs/screenshots/country-standby.png)
 ![Central: agenda and voting](docs/screenshots/central-agenda.png)
 ![Phone: vote recorded](docs/screenshots/phone-voted.png)
 
@@ -42,7 +44,10 @@ The Provisional registration is done live in an Organizing Committee meeting ins
 3. **Call each skill.** In the **Registration round** tab the Chair calls the first skill, then **Close and call next**. Any skill in the list can be called or reopened by clicking it.
 4. **Countries answer** on their own screens: **Join** or **Not joining**. For an individual skill a joining country chooses **1 or 2 competitors**. For a team skill it can send **1 team** only. The server enforces both limits. Host countries answer for their own skills like everyone else. Only countries marked present can answer, and they can change the answer until the Chair moves on, unless *Allow changing a vote* is off. The Central Secretariat can record the answer for a present country (✎ on its tile), which is marked "recorded by Central".
 5. **Live counts.** The console and the projector show who has answered, the countries joining and the competitors, against the skill's minimum and maximum.
-6. **Summary and adoption.** Once every skill has been called, the summary can be shown as a table, **by skill** (countries joining each skill) or **by country** (skills each country joins), always sector by sector. **Put to the members for adoption** adds the agenda item *Adoption of the Provisional registration results* (Adopt / Abstain / Do not adopt) right after the round. Every member's ballot shows the full summary, by skill or by country. Answers are frozen while it is on the agenda. Deleting the item reopens the round, but only before anyone votes.
+6. **Summary and adoption.** Once the last skill has been called and closed, the **projector** switches to the summary: Official Skills, TBD, countries joining and competitors, then every skill sector by sector with the flags of the countries joining (or every country with its skills, using the *By skill / By country* switch on the screen). It stays up until the adoption vote opens. In the console the summary can be shown as a table, **by skill** (countries joining each skill) or **by country** (skills each country joins), always sector by sector. **Put to the members for adoption** adds the agenda item *Adoption of the Provisional registration results* (Adopt / Abstain / Do not adopt) right after the round. Every member's ballot shows the full summary, by skill or by country. Answers are frozen while it is on the agenda. Deleting the item reopens the round, but only before anyone votes.
+
+   ![Projector summary by skill](docs/provisional-registration/projector-summary-by-skill.png)
+
    - **Official Skill or TBD.** Every summary also applies the **minimum participation rule**, set in Central → Settings (default: at least **5 competitors from at least 3 countries**; a team counts as its members unless set otherwise). Skills that meet it are **Official Skills**; the rest are **TBD**, with what is missing. The rule is frozen when the results go to the members.
 7. **Create entries.** When the Committee records the decision **Approved** on the adoption item, the Chair presses **Create N Provisional entries**. Each skill's status also becomes **Official** or **TBD** under the adopted rule (Demo Skills and withdrawn skills are not changed). All entries are then created at once: one per competitor in an individual skill, one per team in a team skill. Each entry has the stage Provisional and the decision Pending. A country's earlier entries in a skill count toward its answer, and any extra earlier entries are listed for review. After that the round is locked, and it is exported in the meeting CSV.
 
@@ -51,6 +56,18 @@ Countries absent from the meeting register afterwards in the Entries tab while t
 ![Chair console](docs/provisional-registration/2-chair-console.png)
 
 More screenshots: [docs/provisional-registration-session.md](docs/provisional-registration-session.md).
+
+
+## Skill officials
+
+After the registration round, a **Skill officials** agenda item assigns, by consensus and skill by skill, the **Jury Chairperson**, the **Chief Expert** and the **Deputy Chief Expert** of every Official Skill.
+
+- **Jury Chairpersons** are drawn by the system from the countries' Technical Delegates. Every country chairs the same number of juries, give or take one. Where those shares allow, the chair is not from a country taking part in the skill or hosting it; this rule can be switched off in the meeting.
+- The meeting can change any chair, then confirms. Each draw has a code that anyone can use to check it, and redraws need a reason.
+- The **Chief Expert** and the **Deputy** are chosen together from the countries taking part in the skill. They are never the same country.
+- The whole list is then **put to the members for adoption** (Adopt / Abstain / Do not adopt), with the list on every ballot. Once the decision is **Approved**, **Record the appointments** saves them on the skills.
+
+See [docs/skill-officials.md](docs/skill-officials.md).
 
 ## Look and feel
 

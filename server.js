@@ -290,7 +290,11 @@ route('GET', '/api/state', ({ user }) => {
   const st = getSettings();
   const fileRows = db.prepare('SELECT id, scope, target, name, kind, size, by, at FROM files ORDER BY at').all();
   const filesFor = (scope, target) => fileRows.filter((f) => f.scope === scope && f.target === target).map(({ scope: _s, target: _t, ...f }) => f);
-  const skills = store.all('skills').map((s) => ({ ...s, docs: filesFor('skill', s.id) }));
+  const tdOf = {}; for (const d of store.all('delegates')) if (d.role === 'td' && !tdOf[d.country]) tdOf[d.country] = d.name;
+  const expertOf = (skillId, c) => { const e = store.all('entries').find((x) => x.skillId === skillId && x.country === c && x.expert && !['Withdrawn', 'Reserve'].includes(decisionOf(x))); return e ? e.expert : ''; };
+  // recorded skill officials carry the current names: the Technical Delegate for the chair, the entry's expert for the others
+  const skills = store.all('skills').map((s) => ({ ...s, docs: filesFor('skill', s.id),
+    ...(s.officials ? { officialNames: { jc: tdOf[s.officials.jc] || '', ce: expertOf(s.id, s.officials.ce), dce: expertOf(s.id, s.officials.dce) } } : {}) }));
   const skillMap = new Map(skills.map((s) => [s.id, s]));
   const hosts = {};
   for (const h of store.all('hosts')) hosts[h.id] = { ...h, docs: filesFor('host', h.id) };
@@ -690,6 +694,7 @@ const resultsVisible = (m, a) => a.status === 'closed' && a.choiceSet !== 'none'
 const itemNo = (m, it) => m.agenda.indexOf(it) + 1;
 function closeItem(a) {
   a.status = 'closed'; a.closedAt = Date.now();
+  if (a.kind === 'officials') a.current = null;
   if (a.kind === 'registration' && a.current) { const r = a.rounds[a.current]; if (r && r.status === 'open') { r.status = 'closed'; r.closedAt = Date.now(); } a.current = null; }
 }
 
@@ -700,10 +705,10 @@ function meetingView(m, user, asCountry) {
   if (isCentral(user) && !asCountry) {
     return { ...head, attendance: m.attendance,
       agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
-        ...(a.kind === 'registration' ? { summary: roundSummary(a) } : {}) })) };
+        ...(a.kind === 'registration' ? { summary: roundSummary(a) } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) })) };
   }
   // the item that puts a round to the members carries every answer, so each member sees what it adopts
-  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); return r ? roundResults(r) : null; };
+  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); return !r ? null : r.kind === 'officials' ? officialsResults(r) : roundResults(r); };
   const c = asCountry || user.country, s = m.settings;
   const open = m.agenda.find((a) => a.status === 'open') || null;
   const lastClosed = open ? null : m.agenda.filter((a) => a.status === 'closed' && a.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0] || null;
@@ -712,6 +717,13 @@ function meetingView(m, user, asCountry) {
   m.agenda.forEach((a, i) => {
     const votes = a.votes || {}, myVote = votes[c] || null;
     if (!(everything || a === open || a === lastClosed || myVote)) return;
+    if (a.kind === 'officials') {
+      const last = (a.draws || [])[a.draws.length - 1];
+      agenda.push({ id: a.id, no: i + 1, kind: 'officials', title: a.title, description: a.description, choiceSet: 'none', status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
+        myVote: null, options: {}, decision: '', queue: a.queue, current: a.current, neutral: a.neutral, posts: a.posts, jcConfirmed: a.jcConfirmed ? { at: a.jcConfirmed.at } : null,
+        recorded: a.recorded ? { at: a.recorded.at } : null, adoptionId: a.adoptionId || null, draw: last ? { code: last.code, at: last.at, n: a.draws.length, notNeutral: last.notNeutral } : null, info: officialsInfo(a) });
+      return;
+    }
     if (a.kind === 'registration') {
       // a country sees the skill in hand, its own answers and how many have answered;
       // the totals per skill are on the projector and become visible here once a skill closes
@@ -792,7 +804,7 @@ route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
 route('DELETE', '/api/meetings/:id', ({ user, params }) => {
   needCentral(user);
   const m = getMeeting(params.id);
-  if (m.agenda.some((a) => Object.keys(a.votes || {}).length || (a.kind === 'registration' && (hasAnswers(a) || a.confirmed)))) fail(409, 'Votes or registration answers have been recorded in this meeting, so it cannot be deleted.');
+  if (m.agenda.some((a) => Object.keys(a.votes || {}).length || (a.kind === 'registration' && (hasAnswers(a) || a.confirmed)) || (a.kind === 'officials' && (a.draws || []).length))) fail(409, 'Votes or registration answers have been recorded in this meeting, so it cannot be deleted.');
   store.del('meetings', m.id);
   changed(user, 'CENTRAL', 'Deleted meeting', m.title);
   return { ok: true };
@@ -858,7 +870,10 @@ route('POST', '/api/meetings/:id/agenda', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id);
   const reg = body.kind === 'registration';
-  const it = reg
+  const it = body.kind === 'officials'
+    ? { id: newId(), kind: 'officials', labels: null, remarksRule: 'off', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {},
+      ...itemFields({ title: str(body.title, 200) || 'Skill officials: Jury Chairpersons, Chief Experts and Deputies', description: body.description }, null), choiceSet: 'none', ...newOfficials(getSettings()) }
+    : reg
     ? { id: newId(), kind: 'registration', title: 'Provisional registration round', description: '', choiceSet: 'none', labels: null, remarksRule: 'off', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {},
       ...itemFields({ title: str(body.title, 200) || 'Provisional registration round', description: body.description }, null), choiceSet: 'none', ...newRound(getSettings()) }
     : { id: newId(), title: '', description: '', choiceSet: 'approve', labels: null, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, ...itemFields({ title: '', ...body }, null) };
@@ -870,7 +885,7 @@ route('PUT', '/api/meetings/:id/agenda/:item', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id), it = itemOf(m, params.item);
   const f = itemFields(body, it);
-  if (it.kind === 'registration') { delete f.choiceSet; delete f.labels; delete f.remarksRule; }
+  if (it.kind === 'registration' || it.kind === 'officials') { delete f.choiceSet; delete f.labels; delete f.remarksRule; }
   Object.assign(it, f); saveMeeting(m);
   changed(user, 'CENTRAL', 'Edited agenda item', `${m.title} · item ${itemNo(m, it)}`);
   return { ok: true };
@@ -880,7 +895,8 @@ route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
   const m = getMeeting(params.id), it = itemOf(m, params.item);
   if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
   if (it.kind === 'registration' && (hasAnswers(it) || it.confirmed)) fail(409, 'Countries have answered in this round, so it cannot be deleted.');
-  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
+  if (it.kind === 'officials' && (it.recorded || (it.draws || []).length)) fail(409, 'A draw has been made for this item, so it stays in the record and cannot be deleted.');
+  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r && r.recorded) fail(409, 'The appointments from this adoption were recorded, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
   m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
   return { ok: true };
@@ -902,6 +918,11 @@ route('POST', '/api/meetings/:id/agenda/:item/status', ({ user, params, body }) 
   }
   if (s === 'closed') it.closedAt = Date.now();
   if (s === 'pending') { if (Object.keys(it.votes || {}).length || (it.kind === 'registration' && hasAnswers(it))) fail(409, it.kind === 'registration' ? 'Countries have answered in this round.' : 'Votes have been cast on this item.'); it.openedAt = null; it.closedAt = null; }
+  if (it.kind === 'officials') {
+    if (s === 'pending' && (it.draws || []).length) fail(409, 'A draw has been made for this item.');
+    if (s === 'open' && (it.recorded || it.adoptionId)) fail(409, it.recorded ? 'The appointments are recorded.' : 'The list is with the members for adoption.');
+    if (s !== 'open') it.current = null;
+  }
   if (it.kind === 'registration') {
     if (it.confirmed && s !== 'closed') fail(409, 'This round is confirmed and can no longer change.');
     if (s !== 'open' && it.current) { const r = it.rounds[it.current]; if (r && r.status === 'open') { r.status = 'closed'; r.closedAt = Date.now(); } it.current = null; }
@@ -1123,6 +1144,197 @@ route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
   return { ok: true, created, upgraded, review, statuses: it.confirmed.statuses };
 });
 
+/* ================================================================== SKILL OFFICIALS
+   An agenda item of kind 'officials'. For each Official Skill the meeting assigns,
+   by consensus, a Jury Chairperson, a Chief Expert and a Deputy Chief Expert.
+   - Jury Chairperson: one of the member countries' Technical Delegates. The system
+     draws them so that every country chairs the same number of juries (shares differ
+     by at most one, counting juries chaired from earlier draws). Where the equal
+     shares allow, the chair is not from a country taking part in the skill or hosting
+     it (the "neutral chair" rule, which the Chair can switch off). The Chair may then
+     change any of them before confirming.
+   - Chief Expert and Deputy: chosen together from the countries taking part in the
+     skill (active entries). They are never the same country.
+   Nothing is written to the skills until the Chair records the appointments. */
+const OFFICIAL_ACTIVE = (e) => !['Withdrawn', 'Reserve'].includes(decisionOf(e));
+const tdName = (c) => { const d = store.all('delegates').find((x) => x.country === c && x.role === 'td'); return d ? d.name : ''; };
+function officialsQueue(st) {
+  const sectors = sectorsOf(st), rank = (sk) => { const i = sectors.indexOf(sk.sector); return i < 0 ? sectors.length : i; };
+  return store.all('skills').filter((sk) => sk.status === 'Official')
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'en')).map((sk) => sk.id);
+}
+function newOfficials(st) {
+  const queue = officialsQueue(st);
+  return { queue, neutral: true, current: null, draws: [], jcConfirmed: null, recorded: null,
+    posts: Object.fromEntries(queue.map((id) => [id, { jc: '', jcBy: '', ce: '', dce: '', agreed: false }])) };
+}
+function officialsOf(it) { if (it.kind !== 'officials') fail(400, 'This agenda item is not for skill officials.'); return it; }
+// everything the screens need to show the posts: who can chair, who takes part, names
+function officialsInfo(it) {
+  const entries = store.all('entries').filter(OFFICIAL_ACTIVE), dels = store.all('delegates').filter((d) => d.role === 'td');
+  const td = {}; for (const d of dels) if (!td[d.country]) td[d.country] = d.name;
+  const participants = {}, experts = {}, hosts = {};
+  for (const id of it.queue || []) {
+    const sk = store.get('skills', id) || {}, mine = entries.filter((e) => e.skillId === id);
+    participants[id] = [...new Set(mine.map((e) => e.country))].filter((c) => COUNTRIES[c]).sort();
+    experts[id] = {}; for (const e of mine) if (e.expert && !experts[id][e.country]) experts[id][e.country] = e.expert;
+    hosts[id] = sk.host || '';
+  }
+  return { eligible: memberCodes().filter((c) => td[c]), td, participants, experts, hosts, prior: priorChairs(it) };
+}
+// juries already chaired from appointments recorded outside this item: carried into the equal share
+function priorChairs(it) {
+  const prior = {}, mine = new Set(it.queue || []);
+  for (const sk of store.all('skills')) if (!mine.has(sk.id) && sk.officials && sk.officials.jc) prior[sk.officials.jc] = (prior[sk.officials.jc] || 0) + 1;
+  return prior;
+}
+// deterministic random numbers from the draw code, so a draw can be checked by re-running it
+function drawRandom(code) {
+  let n = 0, buf = Buffer.alloc(0), pos = 0;
+  return () => { if (pos + 4 > buf.length) { buf = crypto.createHash('sha256').update(`${code}:${n++}`).digest(); pos = 0; } const v = buf.readUInt32BE(pos); pos += 4; return v / 4294967296; };
+}
+const drawShuffle = (arr, rnd) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// The draw. Inputs are stored with the result, so anyone can re-run it.
+// 1. shares: each post goes to the country with the fewest juries so far (earlier ones included), ties in a random order;
+// 2. matching: shares are matched to skills so that as many skills as possible get a neutral chair;
+// 3. any skill left gets a remaining share and is marked as not neutral.
+// The equal shares always come first; neutrality is the best the shares allow.
+function drawChairs({ code, skills, countries, prior, neutral, blocked }) {
+  const rnd = drawRandom(code), ok = (s, c) => !neutral || !(blocked[s] || []).includes(c);
+  // shares: each post goes to the country with the fewest juries so far, ties in the given order
+  const sharesFor = (order) => { const count = Object.fromEntries(countries.map((c) => [c, prior[c] || 0])), o = [...order], slots = [];
+    for (let k = 0; k < skills.length; k++) { let best = o[0]; for (const c of o) if (count[c] < count[best]) best = c; count[best]++; slots.push(best); o.push(o.splice(o.indexOf(best), 1)[0]); }
+    return slots; };
+  // matching: as many skills as possible get a neutral chair from these shares
+  const matchFor = (slots) => {
+    const slotOf = {}, skillOf = new Array(slots.length).fill(null), skillOrder = drawShuffle(skills, rnd), slotOrder = drawShuffle(slots.map((_, i) => i), rnd);
+    const tryAssign = (s, seen) => { for (const i of slotOrder) { if (seen.has(i) || !ok(s, slots[i])) continue; seen.add(i);
+      if (skillOf[i] === null || tryAssign(skillOf[i], seen)) { skillOf[i] = s; slotOf[s] = i; return true; } } return false; };
+    let n = 0; for (const s of skillOrder) if (tryAssign(s, new Set())) n++;
+    const free = slotOrder.filter((i) => skillOf[i] === null), result = {}, notNeutral = [];
+    for (const s of skillOrder) { if (slotOf[s] === undefined) { const i = free.shift(); skillOf[i] = s; slotOf[s] = i; if (neutral) notNeutral.push(s); } result[s] = slots[slotOf[s]]; }
+    return { n, result, notNeutral: skills.filter((s) => notNeutral.includes(s)) };
+  };
+  // Equal shares can often be given in more than one way (which countries chair one more jury).
+  // Try up to 200 tie orders from the code and keep the first that gives the most neutral chairs.
+  let best = null;
+  for (let t = 0; t < (neutral ? 200 : 1); t++) {
+    const m = matchFor(sharesFor(drawShuffle(countries, rnd)));
+    if (!best || m.n > best.n) best = m;
+    if (best.n === skills.length) break;
+  }
+  return { result: best.result, notNeutral: best.notNeutral };
+}
+// what the members adopt: every skill with its three officials, and the names shown with them
+const officialsResults = (it) => ({ kind: 'officials', item: it.id, queue: it.queue || [], info: officialsInfo(it),
+  posts: Object.fromEntries((it.queue || []).map((id) => { const p = it.posts[id] || {}; return [id, { jc: p.jc, jcBy: p.jcBy, ce: p.ce, dce: p.dce }]; })) });
+const isNeutral = (info, id, c) => !!c && !(info.participants[id] || []).includes(c) && info.hosts[id] !== c;
+
+route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = officialsOf(itemOf(m, params.item)), act = str(body.action, 20);
+  if (it.recorded) fail(409, 'The appointments are recorded. They can no longer change here.');
+  const skillName = (id) => (store.get('skills', id) || {}).name || id;
+  const needSkill = (id) => { if (!it.posts[id]) fail(404, 'That skill is not in this item.'); return it.posts[id]; };
+  const info = officialsInfo(it), ad = adoptionOf(m, it);
+  if (ad && !['verify', 'record'].includes(act)) fail(409, 'The list has been put to the members for adoption. Delete the adoption item (possible while no one has voted) to change it.');
+  let what = '', ret = {};
+  if (act === 'refresh') {
+    if (it.draws.length || Object.values(it.posts).some((p) => p.jc || p.ce || p.dce)) fail(409, 'Posts have been assigned, so the list of skills cannot be rebuilt.');
+    Object.assign(it, newOfficials(getSettings()), { neutral: it.neutral }); what = `Rebuilt the list of skills (${it.queue.length})`;
+  } else if (act === 'neutral') {
+    if (it.jcConfirmed) fail(409, 'The Jury Chairpersons are confirmed. Reopen them to change the rule.');
+    it.neutral = !!body.on; what = `Neutral chair rule ${it.neutral ? 'on' : 'off'}`;
+  } else if (act === 'draw') {
+    if (it.jcConfirmed) fail(409, 'The Jury Chairpersons are confirmed. Reopen them to draw again.');
+    if (it.status !== 'open') fail(409, 'Start this agenda item first, so the draw happens in the meeting.');
+    if (!it.queue.length) fail(409, 'There are no Official Skills to assign.');
+    if (!info.eligible.length) fail(409, 'No country has a Technical Delegate registered.');
+    const reason = str(body.reason, 300);
+    if (it.draws.length && !reason) fail(400, 'Give the reason for drawing again.');
+    const inputs = { code: crypto.randomBytes(32).toString('hex'), skills: [...it.queue], countries: info.eligible, prior: info.prior, neutral: !!it.neutral,
+      blocked: Object.fromEntries(it.queue.map((id) => [id, [...new Set([...(info.participants[id] || []), info.hosts[id]].filter(Boolean))]])) };
+    const out = drawChairs(inputs);
+    it.draws.push({ ...inputs, ...out, at: Date.now(), by: user.id, reason });
+    for (const id of it.queue) Object.assign(it.posts[id], { jc: out.result[id], jcBy: 'draw' });
+    what = `Draw ${it.draws.length} of Jury Chairpersons (code ${inputs.code.slice(0, 16)}…)${reason ? `: ${reason}` : ''}${out.notNeutral.length ? ` · not neutral: ${out.notNeutral.map(skillName).join(', ')}` : ''}`;
+  } else if (act === 'verify') {
+    const d = it.draws[it.draws.length - 1]; if (!d) fail(409, 'There is no draw to check.');
+    const again = drawChairs(d);
+    return { ok: true, match: it.queue.every((id) => !d.result[id] || again.result[id] === d.result[id]), code: d.code };
+  } else if (act === 'set-jc') {
+    if (it.jcConfirmed) fail(409, 'The Jury Chairpersons are confirmed. Reopen them to change one.');
+    const id = str(body.skillId, 80), p = needSkill(id), c = str(body.country, 4);
+    if (!info.eligible.includes(c)) fail(400, 'Choose a country with a Technical Delegate registered.');
+    p.jc = c; p.jcBy = 'chair'; what = `Jury Chairperson for ${skillName(id)}: ${c} (agreed in the meeting)`;
+  } else if (act === 'confirm-jc') {
+    const missing = it.queue.filter((id) => !it.posts[id].jc);
+    if (missing.length) fail(409, `Assign a Jury Chairperson for ${missing.map(skillName).join(', ')} first.`);
+    it.jcConfirmed = { at: Date.now(), by: user.id }; what = 'Confirmed the Jury Chairpersons';
+  } else if (act === 'reopen-jc') {
+    it.jcConfirmed = null; what = 'Reopened the Jury Chairpersons';
+  } else if (act === 'call') {
+    const id = str(body.skillId, 80); needSkill(id);
+    if (it.status !== 'open') fail(409, 'Start this agenda item first.');
+    it.current = id; what = `Chief Expert and Deputy: ${skillName(id)}`;
+  } else if (act === 'set-ce') {
+    const id = str(body.skillId, 80), p = needSkill(id), part = info.participants[id] || [];
+    if (p.agreed) fail(409, 'These posts are agreed. Reopen the skill to change them.');
+    for (const k of ['ce', 'dce']) if (body[k] !== undefined) {
+      const c = str(body[k], 4);
+      if (c && !part.includes(c)) fail(400, `${COUNTRIES[c] || c} does not take part in ${skillName(id)}.`);
+      p[k] = c;
+    }
+    if (p.ce && p.ce === p.dce) fail(400, 'The Chief Expert and the Deputy Chief Expert must be from different countries.');
+    what = `${skillName(id)}: Chief Expert ${p.ce || '–'}, Deputy ${p.dce || '–'}`;
+  } else if (act === 'agree') {
+    const id = str(body.skillId, 80), p = needSkill(id), part = info.participants[id] || [];
+    if (!p.ce) fail(400, 'Choose the Chief Expert first.');
+    if (!p.dce && part.length > 1) fail(400, 'Choose the Deputy Chief Expert first.');
+    if (p.ce === p.dce) fail(400, 'The Chief Expert and the Deputy Chief Expert must be from different countries.');
+    p.agreed = true; what = `Agreed: ${skillName(id)}, Chief Expert ${p.ce}, Deputy ${p.dce || 'none'}`;
+    const from = it.queue.indexOf(id), next = it.queue.slice(from + 1).find((x) => !it.posts[x].agreed) || it.queue.find((x) => !it.posts[x].agreed) || null;
+    it.current = body.next === false ? id : next; ret = { next };
+  } else if (act === 'unagree') {
+    const id = str(body.skillId, 80), p = needSkill(id); p.agreed = false; it.current = id; what = `Reopened ${skillName(id)}`;
+  } else if (act === 'adopt') {
+    if (!it.jcConfirmed) fail(409, 'Confirm the Jury Chairpersons first.');
+    const left = it.queue.filter((id) => !it.posts[id].agreed);
+    if (left.length) fail(409, `Agree the Chief Expert and Deputy for ${left.map(skillName).join(', ')} first.`);
+    const n = {}; for (const id of it.queue) n[it.posts[id].jc] = (n[it.posts[id].jc] || 0) + 1;
+    const counts = Object.values(n), changedJc = it.queue.filter((id) => it.posts[id].jcBy === 'chair').length;
+    const adItem = { id: newId(), title: str(body.title, 200) || 'Adoption of the skill officials',
+      description: `Proposal: adopt the Jury Chairperson, the Chief Expert and the Deputy Chief Expert of ${it.queue.length} Official Skill${it.queue.length === 1 ? '' : 's'}, as listed with this item. The Jury Chairpersons were drawn among the Technical Delegates of ${info.eligible.length} countries (each chairs ${Math.min(...counts)}${Math.max(...counts) !== Math.min(...counts) ? `–${Math.max(...counts)}` : ''} jur${Math.max(...counts) === 1 ? 'y' : 'ies'})${changedJc ? `, ${changedJc} changed by agreement in the meeting` : ''}${it.draws.length ? `; draw code ${it.draws[it.draws.length - 1].code.slice(0, 16)}…` : ''}. The Chief Experts and Deputies were agreed skill by skill among the participating countries.`.slice(0, 2000),
+      choiceSet: 'approve', labels: { yes: 'Adopt', abstain: 'Abstain', no: 'Do not adopt' }, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, adoptionOf: it.id };
+    m.agenda.splice(m.agenda.indexOf(it) + 1, 0, adItem);
+    it.adoptionId = adItem.id; it.current = null;
+    if (it.status === 'open') closeItem(it);
+    what = `Put the list to the members for adoption (item ${itemNo(m, adItem)})`; ret = { id: adItem.id };
+  } else if (act === 'record') {
+    if (!it.jcConfirmed) fail(409, 'Confirm the Jury Chairpersons first.');
+    const left = it.queue.filter((id) => !it.posts[id].agreed);
+    if (left.length) fail(409, `Agree the Chief Expert and Deputy for ${left.map(skillName).join(', ')} first.`);
+    if (!ad) fail(409, 'Put the list to the members for adoption first.');
+    if (ad.status !== 'closed' || ad.decision !== 'approved') fail(409, `The members have not adopted the list yet. Close voting on item ${itemNo(m, ad)} and record the decision Approved.`);
+    const now = Date.now();
+    db.exec('BEGIN');
+    try {
+      for (const id of it.queue) {
+        const sk = store.get('skills', id); if (!sk) continue; const p = it.posts[id];
+        store.put('skills', id, { ...sk, officials: { jc: p.jc, ce: p.ce, dce: p.dce, meeting: m.id, item: it.id, at: now }, updatedBy: user.id, updatedAt: now });
+      }
+      it.recorded = { at: now, by: user.id, adoption: ad.id }; it.current = null; it.status = 'closed'; it.closedAt = it.closedAt || now;
+      saveMeeting(m);
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
+    changed(user, 'CENTRAL', 'Recorded skill officials', `${m.title} · ${it.queue.length} skills`);
+    return { ok: true };
+  } else fail(400, 'Unknown action.');
+  saveMeeting(m);
+  changed(user, 'CENTRAL', 'Skill officials', `${m.title} · ${what}`);
+  return { ok: true, ...ret };
+});
+
 /* =============================================================== BRANDING */
 // Event logo shown at the top left of every page and on the sign-in page.
 const LOGO_TYPES = { 'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
@@ -1276,6 +1488,17 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
     const names = new Map(db.prepare('SELECT id, name FROM users').all().map((r) => [r.id, r.name]));
     rows = [['Meeting', 'Item', 'Agenda item', 'Status', 'Decision', 'Country', 'Attendance', 'Representative', 'Position', 'Vote', 'Remarks', 'Cast by', 'Voted at']];
     m.agenda.forEach((a, i) => {
+      if (a.kind === 'officials') {
+        const inf = officialsInfo(a), last = (a.draws || [])[a.draws.length - 1];
+        for (const d of a.draws || []) rows.push([m.title, i + 1, `${a.title}: draw of Jury Chairpersons`, a.status, d.reason ? `Redraw: ${d.reason}` : 'Draw', '', '', '', '', `Code ${d.code}`, `${d.neutral ? 'Neutral chair rule on' : 'Neutral chair rule off'}${d.notNeutral.length ? ` · not neutral: ${d.notNeutral.map((x) => (store.get('skills', x) || {}).name || x).join(', ')}` : ''}`, names.get(d.by) || '', new Date(d.at).toISOString()]);
+        for (const id of a.queue || []) {
+          const sk = store.get('skills', id) || { name: id }, p = a.posts[id] || {};
+          const who = (c, k) => (c ? `${COUNTRIES[c]}${k === 'jc' ? (inf.td[c] ? ` (${inf.td[c]})` : '') : (inf.experts[id] || {})[c] ? ` (${inf.experts[id][c]})` : ''}` : '');
+          rows.push([m.title, i + 1, `${a.title}: ${sk.sector || 'No sector'} · ${sk.host || ''} ${sk.name}`, p.agreed ? 'Agreed' : 'Open', a.recorded ? 'Recorded' : '', '', '', '', '',
+            `Jury Chairperson: ${who(p.jc, 'jc') || '–'}${p.jcBy === 'chair' ? ' [changed in the meeting]' : last ? ' [draw]' : ''}`, `Chief Expert: ${who(p.ce) || '–'} · Deputy: ${who(p.dce) || '–'}`, '', '']);
+        }
+        return;
+      }
       if (a.kind === 'registration') {
         for (const id of a.queue || []) {
           const sk = store.get('skills', id) || { name: id }, r = (a.rounds || {})[id] || { answers: {} };
