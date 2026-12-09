@@ -1464,6 +1464,9 @@
   const isRound = (a) => !!a && a.kind === "registration";
   const rTeam = (sk) => !!sk && sk.type === "Team";
   const rAns = (sk, x) => (!x ? "" : !x.join ? "Not joining" : rTeam(sk) ? "1 team" : `${x.count} competitor${x.count === 1 ? "" : "s"}`);
+  // an answer changed after the round by an applied late change
+  const ltc = (x) => (x && x.late ? " lt" : "");
+  const ltt = (sk, x) => (x && x.late ? ` · late change (adopted: ${rAns(sk, x.late.adopted) || "no answer"})` : "");
   const rShort = (sk, x) => (!x ? "" : !x.join ? "–" : rTeam(sk) ? "1T" : String(x.count));
   const rSkill = (id) => skillById(id) || { id, name: "Removed skill", host: "", type: "Individual" };
   function rGroups(it) {
@@ -1518,19 +1521,19 @@
     if (compact) { // phone-friendly lists for the ballot
       if (group === "country") return `${head}<div class="clist">${COUNTRIES.map(([c, n]) => { let comp = 0, ent = 0;
         const chips = groups.map((g) => g.ids.map((id) => { const x = (res.answers[id] || {})[c]; if (!x || !x.join) return ""; const k = rSkill(id); ent += x.count; comp += rTeam(k) ? x.count * (Number(k.teamSize) || 1) : x.count;
-          return `<span class="jn ${rCheckOf(res, id).ok ? "" : "tbd"}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
+          return `<span class="jn ${rCheckOf(res, id).ok ? "" : "tbd"}${ltc(x)}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
         return `<div class="ci"><div class="h">${flagImg(c, "sm")}<b>${esc(n)}</b><small>${ent ? `${comp} competitors · ${ent} entries` : "No entries"}</small></div>${chips ? `<div class="joiners">${chips}</div>` : ""}</div>`; }).join("")}</div>`;
       return `${head}<div class="clist">${groups.map((g) => `<div class="sec">${esc(g.sector)}</div>${g.ids.map((id) => { const k = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
         const ent = j.reduce((t, [, x]) => t + x.count, 0), comp = rTeam(k) ? ent * (Number(k.teamSize) || 1) : ent;
         return `<div class="ci"><div class="h"><b>${esc(k.name)}</b><small>${comp} competitor${comp === 1 ? "" : "s"}${rTeam(k) ? ` · ${ent} team${ent === 1 ? "" : "s"}` : ""}</small>${rulePill(rCheckOf(res, id))}</div>
-          <div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn">${flagImg(c, "sm")}<b>${c}</b>${rTeam(k) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted" style="font-size:13px">No country joined</span>`}</div></div>`; }).join("")}`).join("")}</div>`;
+          <div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn${ltc(x)}">${flagImg(c, "sm")}<b>${c}</b>${rTeam(k) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted" style="font-size:13px">No country joined</span>`}</div></div>`; }).join("")}`).join("")}</div>`;
     }
     if (group === "country") {
       const rows = COUNTRIES.map(([c, n]) => {
         let comp = 0, ent = 0, sk = 0;
         const chips = groups.map((g) => g.ids.map((id) => { const x = (res.answers[id] || {})[c]; if (!x || !x.join) return ""; const k = rSkill(id);
           ent += x.count; comp += rTeam(k) ? x.count * (Number(k.teamSize) || 1) : x.count; sk++;
-          return `<span class="jn ${rCheckOf(res, id).ok ? "" : "tbd"}" title="${esc(g.sector)} · ${esc(rAns(k, x))}${rCheckOf(res, id).ok ? "" : " · skill is TBD"}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
+          return `<span class="jn ${rCheckOf(res, id).ok ? "" : "tbd"}${ltc(x)}" title="${esc(g.sector)} · ${esc(rAns(k, x))}${rCheckOf(res, id).ok ? "" : " · skill is TBD"}${esc(ltt(k, x))}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
         return `<tr><td><div class="filters" style="flex-wrap:nowrap;gap:8px">${flagImg(c, "sm")}<b>${esc(n)}</b></div></td>
           <td><div class="joiners">${chips || `<span class="muted">Did not join any skill</span>`}</div></td>
           <td class="num"><b>${sk}</b></td><td class="num"><b>${comp}</b></td><td class="num">${ent}</td></tr>`; }).join("");
@@ -1539,7 +1542,7 @@
     const rows = groups.map((g) => `<tr class="sec"><td colspan="6">${esc(g.sector)}</td></tr>${g.ids.map((id) => { const sk = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
       const ent = j.reduce((t, [, x]) => t + x.count, 0), comp = rTeam(sk) ? ent * (Number(sk.teamSize) || 1) : ent;
       return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}</span></td>
-        <td><div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn" title="${esc(countryName(c))}: ${esc(rAns(sk, x))}">${flagImg(c, "sm")}<b>${c}</b>${rTeam(sk) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted">No country joined</span>`}</div></td>
+        <td><div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn${ltc(x)}" title="${esc(countryName(c))}: ${esc(rAns(sk, x))}${esc(ltt(sk, x))}">${flagImg(c, "sm")}<b>${c}</b>${rTeam(sk) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted">No country joined</span>`}</div></td>
         <td class="num"><b>${comp}</b>${rTeam(sk) ? `<span class="sub">${ent} team${ent === 1 ? "" : "s"}</span>` : ""}</td><td class="num">${j.length}</td>
         <td>${rulePill(rCheckOf(res, id))}${rCheckOf(res, id).ok ? "" : `<span class="sub">needs ${esc(rCheckOf(res, id).short)}</span>`}</td><td><span class="pill ${rDemand(sk, ent).cls}">${esc(rDemand(sk, ent).label)}</span></td></tr>`; }).join("")}`).join("");
     return `${head}<div class="tablebox"><table class="mx"><thead><tr><th>Skill</th><th style="text-align:left">Countries joining (competitors)</th><th>Competitors</th><th>Countries</th><th>General rule</th><th>Against min / max</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -1619,7 +1622,7 @@
     const rows = rGroups(it).map((g) => `<tr class="sec"><td colspan="${COUNTRIES.length + 4}">${esc(g.sector)}</td></tr>${g.ids.map((id) => {
       const sk = rSkill(id), r = it.rounds[id], s = rSum(it, id), d = rDemand(sk, s.entries); entries += s.entries; competitors += s.competitors;
       return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}${r.status === "pending" ? " · not called yet" : r.status === "open" ? " · answering" : ""}</span></td>
-        ${COUNTRIES.map(([c]) => { const x = (r.answers || {})[c]; return `<td><span class="c ${!x ? "q" : !x.join ? "n" : rTeam(sk) ? "t" : "j"}">${x ? rShort(sk, x) : ""}</span></td>`; }).join("")}
+        ${COUNTRIES.map(([c]) => { const x = (r.answers || {})[c]; return `<td><span class="c ${!x ? "q" : !x.join ? "n" : rTeam(sk) ? "t" : "j"}${ltc(x)}"${x && x.late ? ` title="${esc(countryName(c))}: ${esc(rAns(sk, x))}${esc(ltt(sk, x))}"` : ""}>${x ? rShort(sk, x) : ""}</span></td>`; }).join("")}
         <td class="num"><b>${s.competitors}</b></td><td>${r.status === "pending" ? `<span class="muted" style="font-size:12px">not called</span>` : rulePill(s.check)}</td><td>${r.status === "pending" ? "" : `<span class="pill ${d.cls}">${esc(d.label)}</span>`}</td></tr>`; }).join("")}`).join("");
     const can = !it.confirmed && adopted && entries > 0;
     const why = it.current ? "Close the skill in hand first" : !allCalled ? "Call every skill first" : !adoption ? "Put the results to the members for adoption first" : !adopted ? "The members have not adopted the results yet" : "";
@@ -1630,7 +1633,8 @@
       <li class="${adoption ? "done" : allCalled ? "now" : ""}">Put to the members</li>
       <li class="${adopted ? "done" : adoption ? "now" : ""}">Members adopt <small>${adoption ? (adoption.decision ? esc(M_DECISION[adoption.decision]) : adoption.status === "open" ? "voting open" : adoption.status === "closed" ? "decision to record" : "item " + adoption.no) : ""}</small></li>
       <li class="${it.confirmed ? "done" : adopted ? "now" : ""}">Create entries <small>and set Official / TBD</small></li></ol>`;
-    const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}</span>`;
+    const lateNote = it.lateApplied ? ` · <span class="lt-key">outlined</span> = changed by a late change (${it.lateApplied} applied)` : "";
+    const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet${lateNote}</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}${lateNote}</span>`;
     const top = `<div class="panel"><div class="panel-head"><div><h2>Summary</h2>${legend}</div>
       <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a>${action}</div></div>${steps}${rGroupChips(group, true)}`;
     if (group !== "table") return `${top}${rSummary(rResults(it), group)}</div>`;
@@ -1896,14 +1900,14 @@
     const group = M.pgroup === "country" ? "country" : "skill";
     const joinOf = (id) => Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
     const competitors = (id) => { const sk = rSkill(id); return joinOf(id).reduce((t, [, x]) => t + (rTeam(sk) ? x.count * (Number(sk.teamSize) || 1) : x.count), 0); };
-    const state = a.confirmed ? "Entries created" : a.adoptionId ? "Put to the members for adoption" : a.status === "closed" ? "Calling finished" : "All skills called";
+    const nLate = a.lateApplied || 0, state = a.confirmed ? `Entries created${nLate ? ` · updated with ${nLate} late change${nLate === 1 ? "" : "s"}` : ""}` : a.adoptionId ? "Put to the members for adoption" : a.status === "closed" ? "Calling finished" : "All skills called";
     let body;
     if (group === "skill") {
       const bySector = [];
       for (const id of res.queue) { const sec = rSkill(id).sector || "No sector"; let g = bySector.find((x) => x[0] === sec); if (!g) bySector.push(g = [sec, []]); g[1].push(id); }
       body = `<div class="psum">${bySector.map(([sec, ids]) => `<section><h3>${esc(sec)}</h3>${ids.map((id) => { const sk = rSkill(id), j = joinOf(id), c = checks[id];
         return `<div class="ps ${c.ok ? "ok" : "tbd"}"><div class="nm"><b>${esc(sk.name)}</b><small>${esc(sk.host)}${rTeam(sk) ? " · team" : ""}</small></div>
-          <div class="fl">${j.map(([cc]) => flagImg(cc, "sm")).join("") || `<span class="none">No country joined</span>`}</div>
+          <div class="fl">${j.map(([cc, x]) => (x.late ? `<span class="lt" title="Late change">${flagImg(cc, "sm")}</span>` : flagImg(cc, "sm"))).join("") || `<span class="none">No country joined</span>`}</div>
           <div class="num"><b>${competitors(id)}</b><small>competitor${competitors(id) === 1 ? "" : "s"} · ${j.length} ${j.length === 1 ? "country" : "countries"}</small></div>
           <span class="badge">${c.ok ? "Official" : "TBD"}</span></div>`; }).join("")}</section>`).join("")}</div>`;
     } else {
@@ -1911,7 +1915,7 @@
         const comp = ids.reduce((t, id) => { const sk = rSkill(id), x = res.answers[id][cc]; return t + (rTeam(sk) ? x.count * (Number(sk.teamSize) || 1) : x.count); }, 0);
         return [cc, n, ids, comp]; }).filter(([, , ids]) => ids.length);
       body = `<div class="pcty">${rows.map(([cc, n, ids, comp]) => `<div class="pc">${flagImg(cc, "pj")}<div class="pw"><b>${esc(n)}</b><span>${ids.length} skill${ids.length === 1 ? "" : "s"} · ${comp} competitor${comp === 1 ? "" : "s"}</span>
-        <div class="chips">${ids.map((id) => { const sk = rSkill(id), x = res.answers[id][cc]; return `<i class="${checks[id].ok ? "" : "tbd"}">${esc(sk.name)}${rTeam(sk) ? "" : ` <em>${x.count}</em>`}</i>`; }).join("")}</div></div></div>`).join("") || `<div class="sub">No country joined a skill.</div>`}</div>`;
+        <div class="chips">${ids.map((id) => { const sk = rSkill(id), x = res.answers[id][cc]; return `<i class="${checks[id].ok ? "" : "tbd"}${ltc(x)}">${esc(sk.name)}${rTeam(sk) ? "" : ` <em>${x.count}</em>`}</i>`; }).join("")}</div></div></div>`).join("") || `<div class="sub">No country joined a skill.</div>`}</div>`;
     }
     return `<div class="projector">${head}
       <div class="ptop"><div><div class="sub">Provisional registration round · ${state}</div><h1>Summary of provisional registration</h1></div><span class="spacer"></span>

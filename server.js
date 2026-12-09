@@ -705,8 +705,8 @@ function meetingView(m, user, asCountry) {
     attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
   if (isCentral(user) && !asCountry) {
     return { ...head, attendance: m.attendance,
-      agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
-        ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a, id, effAnswers(a, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) })) };
+      agenda: m.agenda.map((a0, i) => { const a = a0.kind === 'registration' ? effRound(a0) : a0; return { ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
+        ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a0), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a0, id, effAnswers(a0, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) }; }) };
   }
   // the item that puts a round to the members carries every answer, so each member sees what it adopts
   const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); if (!r) return null; return r.kind === 'officials' ? officialsResults(r) : roundResults(r); };
@@ -726,6 +726,7 @@ function meetingView(m, user, asCountry) {
       return;
     }
     if (a.kind === 'registration') {
+      a = effRound(a);
       // a country sees the skill in hand, its own answers and how many have answered;
       // the totals per skill are on the projector and become visible here once a skill closes
       const sum = roundSummary(a);
@@ -1196,6 +1197,24 @@ function effAnswers(it, skillId, extra) {
   const out = { ...(((it.rounds || {})[skillId] || {}).answers || {}) };
   for (const x of [...(it.late || []).filter((y) => y.status === 'applied'), ...(extra || [])]) if (x.skillId === skillId) out[x.country] = { join: x.join, count: x.count };
   return out;
+}
+/* The round as it stands now: the adopted answers with every applied late change
+   laid over them, for the console, the projector and the countries' screens. A
+   changed answer carries late: { id, adopted } (adopted = the round's own answer,
+   or null). A change that brings a country back to its adopted answer shows the
+   adopted answer. The adopted record itself (it.rounds) is never rewritten. */
+function effRound(it) {
+  const applied = (it.late || []).filter((x) => x.status === 'applied');
+  if (!it.confirmed || !applied.length) return it;
+  const rounds = { ...it.rounds };
+  for (const x of applied.sort((p, q) => (p.appliedAt || 0) - (q.appliedAt || 0))) {
+    const r = rounds[x.skillId] || { status: 'closed', answers: {} }, orig = ((it.rounds[x.skillId] || {}).answers || {})[x.country] || null;
+    const answers = { ...(r.answers || {}) }, same = orig ? (orig.join ? orig.count : 0) === (x.join ? x.count : 0) : false;
+    if (same) answers[x.country] = orig;
+    else answers[x.country] = { join: x.join, count: x.join ? x.count : 0, at: x.appliedAt, late: { id: x.id, adopted: orig ? { join: orig.join, count: orig.count } : null } };
+    rounds[x.skillId] = { ...r, answers };
+  }
+  return { ...it, rounds, lateApplied: applied.length };
 }
 function skillClass(it, skillId, answers) {
   const sk = store.get('skills', skillId) || {}, rule = it.rule || ruleOf(getSettings());
@@ -1670,11 +1689,13 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
         return;
       }
       if (a.kind === 'registration') {
+        const eff = effRound(a); // the answers as they stand, with applied late changes
         for (const id of a.queue || []) {
-          const sk = store.get('skills', id) || { name: id }, r = (a.rounds || {})[id] || { answers: {} };
+          const sk = store.get('skills', id) || { name: id }, r = (eff.rounds || {})[id] || { answers: {} };
           for (const c of memberCodes()) {
             const v = (r.answers || {})[c], at = m.attendance[c] || {};
-            const ans = !v ? 'No answer' : !v.join ? 'Not joining' : sk.type === 'Team' ? 'Join: 1 team' : `Join: ${v.count} competitor${v.count === 1 ? '' : 's'}`;
+            const say = (x) => (!x ? 'No answer' : !x.join ? 'Not joining' : sk.type === 'Team' ? 'Join: 1 team' : `Join: ${x.count} competitor${x.count === 1 ? '' : 's'}`);
+            const ans = v && v.late ? `${say(v)} (late change; adopted: ${say(v.late.adopted)})` : say(v);
             rows.push([m.title, i + 1, `${a.title}: ${sk.sector || 'No sector'} · ${sk.host || ''} ${sk.name}`, r.status, a.confirmed ? 'Entries created' : '', COUNTRIES[c], at.present ? 'Present' : 'Absent', at.delegate || '', at.position || '',
               ans, '', v ? names.get(v.by) || '' : '', v ? new Date(v.at).toISOString() : '']);
           }
