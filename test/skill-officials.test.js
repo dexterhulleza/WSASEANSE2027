@@ -61,7 +61,8 @@ test('setup: Official Skills with entries, Technical Delegates, a live meeting',
   }
   for (const c of TD) assert.equal((await central('POST', '/api/delegates', { country: c, role: 'td', name: `TD of ${c}` })).status, 200);
   const s = await state(central); skills = s.skills; mid = s.meetings[0].id;
-  assert.equal((await central('PUT', `/api/meetings/${mid}`, { status: 'live' })).status, 200);
+  assert.equal((await central('PUT', `/api/meetings/${mid}`, { status: 'live', attendanceOpen: true })).status, 200);
+  assert.equal((await vn('POST', `/api/meetings/${mid}/checkin`, { delegate: 'Rep' })).status, 200);
 });
 
 test('the item lists the Official Skills, sector by sector', async () => {
@@ -135,8 +136,36 @@ test('Chief Expert and Deputy: from the countries taking part, never the same', 
     assert.equal((await central('POST', url, { action: 'set-ce', skillId: id, ce: c1, dce: c2 })).status, 200);
     assert.equal((await central('POST', url, { action: 'agree', skillId: id })).status, 200);
   }
+  // the members adopt the list before it is recorded
+  assert.equal((await central('POST', url, { action: 'record' })).status, 409, 'not put to the members');
+  assert.equal((await vn('POST', url, { action: 'adopt' })).status, 403);
+  const ad = await central('POST', url, { action: 'adopt' });
+  assert.equal(ad.status, 200);
+  assert.equal((await central('POST', url, { action: 'adopt' })).status, 409, 'only once');
+  assert.equal((await central('POST', url, { action: 'unagree', skillId: cloud })).status, 409, 'frozen during adoption');
+  const m1 = (await state(central)).meetings.find((m) => m.id === mid), adi = m1.agenda.findIndex((a) => a.id === ad.data.id);
+  assert.equal(m1.agenda[adi - 1].id, oid, 'adoption item follows the officials item');
+  assert.equal(m1.agenda[adi - 1].status, 'closed');
+  assert.equal(m1.agenda[adi].options.yes, 'Adopt');
+  assert.match(m1.agenda[adi].description, /4 Official Skills/);
+  // deleting the adoption item (no votes yet) unfreezes the list; putting it again works
+  assert.equal((await central('DELETE', `/api/meetings/${mid}/agenda/${ad.data.id}`)).status, 200);
+  assert.equal((await central('POST', `/api/meetings/${mid}/agenda/${oid}/status`, { status: 'open' })).status, 200);
+  assert.equal((await central('POST', url, { action: 'unagree', skillId: cloud })).status, 200);
+  assert.equal((await central('POST', url, { action: 'agree', skillId: cloud })).status, 200);
+  const ad2 = (await central('POST', url, { action: 'adopt' })).data.id, aurl = `/api/meetings/${mid}/agenda/${ad2}`;
+  assert.equal((await central('POST', `/api/meetings/${mid}/agenda/${oid}/status`, { status: 'open' })).status, 409, 'with the members');
+  assert.equal((await central('POST', `${aurl}/status`, { status: 'open' })).status, 200);
+  const ballot = (await state(vn)).meetings.find((m) => m.id === mid).agenda.find((a) => a.id === ad2);
+  assert.equal(ballot.results.kind, 'officials');
+  assert.deepEqual([ballot.results.posts[cloud].ce, ballot.results.posts[cloud].dce], ['PH', 'VN']);
+  assert.equal((await vn('POST', `${aurl}/vote`, { choice: 'yes' })).status, 200);
+  assert.equal((await central('POST', `${aurl}/status`, { status: 'closed' })).status, 200);
+  assert.equal((await central('POST', url, { action: 'record' })).status, 409, 'decision not recorded');
+  assert.equal((await central('POST', `${aurl}/decision`, { decision: 'approved' })).status, 200);
   const r = await central('POST', url, { action: 'record' });
   assert.equal(r.status, 200);
+  assert.equal((await central('DELETE', aurl)).status, 409, 'recorded');
   const s = (await state(vn)).skills.find((x) => x.id === sk('Cooking').id);
   assert.deepEqual([s.officials.ce, s.officials.dce], ['VN', 'PH']);
   assert.equal(s.officialNames.jc, `TD of ${s.officials.jc}`);

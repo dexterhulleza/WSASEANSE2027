@@ -708,7 +708,7 @@ function meetingView(m, user, asCountry) {
         ...(a.kind === 'registration' ? { summary: roundSummary(a) } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) })) };
   }
   // the item that puts a round to the members carries every answer, so each member sees what it adopts
-  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); return r ? roundResults(r) : null; };
+  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); return !r ? null : r.kind === 'officials' ? officialsResults(r) : roundResults(r); };
   const c = asCountry || user.country, s = m.settings;
   const open = m.agenda.find((a) => a.status === 'open') || null;
   const lastClosed = open ? null : m.agenda.filter((a) => a.status === 'closed' && a.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0] || null;
@@ -721,7 +721,7 @@ function meetingView(m, user, asCountry) {
       const last = (a.draws || [])[a.draws.length - 1];
       agenda.push({ id: a.id, no: i + 1, kind: 'officials', title: a.title, description: a.description, choiceSet: 'none', status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
         myVote: null, options: {}, decision: '', queue: a.queue, current: a.current, neutral: a.neutral, posts: a.posts, jcConfirmed: a.jcConfirmed ? { at: a.jcConfirmed.at } : null,
-        recorded: a.recorded ? { at: a.recorded.at } : null, draw: last ? { code: last.code, at: last.at, n: a.draws.length, notNeutral: last.notNeutral } : null, info: officialsInfo(a) });
+        recorded: a.recorded ? { at: a.recorded.at } : null, adoptionId: a.adoptionId || null, draw: last ? { code: last.code, at: last.at, n: a.draws.length, notNeutral: last.notNeutral } : null, info: officialsInfo(a) });
       return;
     }
     if (a.kind === 'registration') {
@@ -896,7 +896,7 @@ route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
   if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
   if (it.kind === 'registration' && (hasAnswers(it) || it.confirmed)) fail(409, 'Countries have answered in this round, so it cannot be deleted.');
   if (it.kind === 'officials' && (it.recorded || (it.draws || []).length)) fail(409, 'A draw has been made for this item, so it stays in the record and cannot be deleted.');
-  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
+  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r && r.recorded) fail(409, 'The appointments from this adoption were recorded, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
   m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
   return { ok: true };
@@ -920,6 +920,7 @@ route('POST', '/api/meetings/:id/agenda/:item/status', ({ user, params, body }) 
   if (s === 'pending') { if (Object.keys(it.votes || {}).length || (it.kind === 'registration' && hasAnswers(it))) fail(409, it.kind === 'registration' ? 'Countries have answered in this round.' : 'Votes have been cast on this item.'); it.openedAt = null; it.closedAt = null; }
   if (it.kind === 'officials') {
     if (s === 'pending' && (it.draws || []).length) fail(409, 'A draw has been made for this item.');
+    if (s === 'open' && (it.recorded || it.adoptionId)) fail(409, it.recorded ? 'The appointments are recorded.' : 'The list is with the members for adoption.');
     if (s !== 'open') it.current = null;
   }
   if (it.kind === 'registration') {
@@ -1224,6 +1225,9 @@ function drawChairs({ code, skills, countries, prior, neutral, blocked }) {
   }
   return { result: best.result, notNeutral: best.notNeutral };
 }
+// what the members adopt: every skill with its three officials, and the names shown with them
+const officialsResults = (it) => ({ kind: 'officials', item: it.id, queue: it.queue || [], info: officialsInfo(it),
+  posts: Object.fromEntries((it.queue || []).map((id) => { const p = it.posts[id] || {}; return [id, { jc: p.jc, jcBy: p.jcBy, ce: p.ce, dce: p.dce }]; })) });
 const isNeutral = (info, id, c) => !!c && !(info.participants[id] || []).includes(c) && info.hosts[id] !== c;
 
 route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body }) => {
@@ -1232,7 +1236,8 @@ route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body 
   if (it.recorded) fail(409, 'The appointments are recorded. They can no longer change here.');
   const skillName = (id) => (store.get('skills', id) || {}).name || id;
   const needSkill = (id) => { if (!it.posts[id]) fail(404, 'That skill is not in this item.'); return it.posts[id]; };
-  const info = officialsInfo(it);
+  const info = officialsInfo(it), ad = adoptionOf(m, it);
+  if (ad && !['verify', 'record'].includes(act)) fail(409, 'The list has been put to the members for adoption. Delete the adoption item (possible while no one has voted) to change it.');
   let what = '', ret = {};
   if (act === 'refresh') {
     if (it.draws.length || Object.values(it.posts).some((p) => p.jc || p.ce || p.dce)) fail(409, 'Posts have been assigned, so the list of skills cannot be rebuilt.');
@@ -1292,10 +1297,25 @@ route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body 
     it.current = body.next === false ? id : next; ret = { next };
   } else if (act === 'unagree') {
     const id = str(body.skillId, 80), p = needSkill(id); p.agreed = false; it.current = id; what = `Reopened ${skillName(id)}`;
+  } else if (act === 'adopt') {
+    if (!it.jcConfirmed) fail(409, 'Confirm the Jury Chairpersons first.');
+    const left = it.queue.filter((id) => !it.posts[id].agreed);
+    if (left.length) fail(409, `Agree the Chief Expert and Deputy for ${left.map(skillName).join(', ')} first.`);
+    const n = {}; for (const id of it.queue) n[it.posts[id].jc] = (n[it.posts[id].jc] || 0) + 1;
+    const counts = Object.values(n), changedJc = it.queue.filter((id) => it.posts[id].jcBy === 'chair').length;
+    const adItem = { id: newId(), title: str(body.title, 200) || 'Adoption of the skill officials',
+      description: `Proposal: adopt the Jury Chairperson, the Chief Expert and the Deputy Chief Expert of ${it.queue.length} Official Skill${it.queue.length === 1 ? '' : 's'}, as listed with this item. The Jury Chairpersons were drawn among the Technical Delegates of ${info.eligible.length} countries (each chairs ${Math.min(...counts)}${Math.max(...counts) !== Math.min(...counts) ? `–${Math.max(...counts)}` : ''} jur${Math.max(...counts) === 1 ? 'y' : 'ies'})${changedJc ? `, ${changedJc} changed by agreement in the meeting` : ''}${it.draws.length ? `; draw code ${it.draws[it.draws.length - 1].code.slice(0, 16)}…` : ''}. The Chief Experts and Deputies were agreed skill by skill among the participating countries.`.slice(0, 2000),
+      choiceSet: 'approve', labels: { yes: 'Adopt', abstain: 'Abstain', no: 'Do not adopt' }, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, adoptionOf: it.id };
+    m.agenda.splice(m.agenda.indexOf(it) + 1, 0, adItem);
+    it.adoptionId = adItem.id; it.current = null;
+    if (it.status === 'open') closeItem(it);
+    what = `Put the list to the members for adoption (item ${itemNo(m, adItem)})`; ret = { id: adItem.id };
   } else if (act === 'record') {
     if (!it.jcConfirmed) fail(409, 'Confirm the Jury Chairpersons first.');
     const left = it.queue.filter((id) => !it.posts[id].agreed);
     if (left.length) fail(409, `Agree the Chief Expert and Deputy for ${left.map(skillName).join(', ')} first.`);
+    if (!ad) fail(409, 'Put the list to the members for adoption first.');
+    if (ad.status !== 'closed' || ad.decision !== 'approved') fail(409, `The members have not adopted the list yet. Close voting on item ${itemNo(m, ad)} and record the decision Approved.`);
     const now = Date.now();
     db.exec('BEGIN');
     try {
@@ -1303,7 +1323,7 @@ route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body 
         const sk = store.get('skills', id); if (!sk) continue; const p = it.posts[id];
         store.put('skills', id, { ...sk, officials: { jc: p.jc, ce: p.ce, dce: p.dce, meeting: m.id, item: it.id, at: now }, updatedBy: user.id, updatedAt: now });
       }
-      it.recorded = { at: now, by: user.id }; it.current = null;
+      it.recorded = { at: now, by: user.id, adoption: ad.id }; it.current = null; it.status = 'closed'; it.closedAt = it.closedAt || now;
       saveMeeting(m);
       db.exec('COMMIT');
     } catch (err) { db.exec('ROLLBACK'); throw err; }

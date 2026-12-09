@@ -65,7 +65,7 @@ After the registration round, a **Skill officials** agenda item assigns, by cons
 - **Jury Chairpersons** are drawn by the system from the countries' Technical Delegates. Every country chairs the same number of juries, give or take one. Where those shares allow, the chair is not from a country taking part in the skill or hosting it; this rule can be switched off in the meeting.
 - The meeting can change any chair, then confirms. Each draw has a code that anyone can use to check it, and redraws need a reason.
 - The **Chief Expert** and the **Deputy** are chosen together from the countries taking part in the skill. They are never the same country.
-- **Record the appointments** saves them on the skills.
+- The whole list is then **put to the members for adoption** (Adopt / Abstain / Do not adopt), with the list on every ballot. Once the decision is **Approved**, **Record the appointments** saves them on the skills.
 
 See [docs/skill-officials.md](docs/skill-officials.md).
 

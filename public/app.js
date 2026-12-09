@@ -987,7 +987,7 @@
       if (isOff(a)) {
         return `<div class="panel ${a.status === "open" ? "is-open" : ""}" style="gap:0"><div class="aitem"><div class="num-badge">${a.no}</div>
           <div style="min-width:0"><div class="filters"><h3>${esc(a.title)}</h3>${mItemPill(a)}</div>${a.description ? `<div class="muted" style="font-size:14px;margin-top:3px">${esc(a.description)}</div>` : ""}
-            <div class="muted" style="font-size:12px;margin-top:4px">${a.queue.length} Official Skills · Jury Chairpersons ${a.jcConfirmed ? "confirmed" : a.draws.length ? "drawn" : "not drawn yet"} · ${oAgreed(a)} of ${a.queue.length} agreed${a.recorded ? " · recorded" : ""}</div></div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${a.queue.length} Official Skills · Jury Chairpersons ${a.jcConfirmed ? "confirmed" : a.draws.length ? "drawn" : "not drawn yet"} · ${oAgreed(a)} of ${a.queue.length} agreed${a.recorded ? " · adopted and recorded" : a.adoptionId ? " · with the members for adoption" : ""}</div></div>
           <div class="ctl"><button class="btn small ${a.status === "open" ? "primary" : "green"}" data-act="m-off-pick" data-id="${esc(a.id)}">Open console</button>
             <button class="icon-btn" title="Move up" data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}>↑</button>
             <button class="icon-btn" title="Move down" data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}>↓</button>
@@ -1148,6 +1148,7 @@
   }
   function mAdoptBlock(a) {
     if (!a.adoptionOf || !a.results) return "";
+    if (a.results.kind === "officials") return `<div class="adopt"><div class="k">List for adoption: Jury Chairperson, Chief Expert and Deputy per skill</div>${oTable(a.results, true)}</div>`;
     const g = M.rgroup === "country" ? "country" : "skill";
     return `<div class="adopt"><div class="k">Summary for adoption</div>${rGroupChips(g, false)}${rSummary(a.results, g, true)}</div>`;
   }
@@ -1303,13 +1304,35 @@
     if (inf.hosts[id] === c) return `<span class="pill warn" title="The chair is from the host country">host country</span>`;
     if ((inf.participants[id] || []).includes(c)) return `<span class="pill warn" title="The chair's country takes part in this skill">takes part</span>`;
     return `<span class="pill good" title="Not taking part and not the host">neutral</span>`; };
-  const oSteps = (a) => { const s = a.recorded ? 4 : a.jcConfirmed ? (oAgreed(a) === a.queue.length ? 3 : 2) : 1;
-    return `<div class="steps">${["Draw the Jury Chairpersons", "Confirm them", "Agree Chief Expert and Deputy, skill by skill", "Record the appointments"].map((l, i) => `<span class="${i + 1 < s || a.recorded ? "done" : i + 1 === s ? "on" : ""}"><b>${i + 1}</b>${esc(l)}${i + 1 < s || a.recorded ? " ✓" : ""}</span>`).join("")}</div>`; };
+  const oSteps = (a) => { const s = a.recorded ? 5 : a.adoptionId ? 4 : a.jcConfirmed ? (oAgreed(a) === a.queue.length ? 4 : 3) : 1;
+    return `<div class="steps">${["Draw the Jury Chairpersons", "Confirm them", "Agree Chief Expert and Deputy, skill by skill", "Members adopt the list", "Record the appointments"].map((l, i) => `<span class="${i + 1 < s || a.recorded ? "done" : i + 1 === s ? "on" : ""}"><b>${i + 1}</b>${esc(l)}${i + 1 < s || a.recorded ? " ✓" : ""}</span>`).join("")}</div>`; };
+  // the list of appointments; `a` is the officials item or the results carried by its adoption item
+  function oTable(a, compact) {
+    if (compact) return `<ul class="mini olist">${(a.queue || []).map((id) => { const sk = rSkill(id), p = a.posts[id] || {}, f = (k, c) => (c ? `<span class="fx"><i>${k}</i>${flagImg(c, "sm")}${esc(countryName(c))}</span>` : "");
+      return `<li><span class="t"><b>${esc(sk.name)}</b><small>${esc(sk.host)} · ${esc(sk.sector || "")}</small><span class="ol">${f("Jury Chair", p.jc)}${f("Chief Expert", p.ce)}${f("Deputy", p.dce)}</span></span></li>`; }).join("")}</ul>`;
+    const cell = (c, name) => (c ? `<span class="fx">${flagImg(c, "sm")}<b>${esc(compact ? c : countryName(c))}</b></span>${compact ? "" : `<span class="sub">${esc(name || "Name to come")}</span>`}` : `<span class="muted">—</span>`);
+    return `<div class="tablebox"><table class="${compact ? "otab" : ""}"><thead><tr><th>Skill</th><th>Jury Chair${compact ? "" : "person"}</th><th>Chief Expert</th><th>Deputy${compact ? "" : " Chief Expert"}</th></tr></thead><tbody>${(a.queue || []).map((id) => { const sk = rSkill(id), p = a.posts[id] || {};
+      return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)}${compact ? "" : ` · ${(oInfo(a).participants[id] || []).length} countries`}</span></td><td>${cell(p.jc, oTd(a, p.jc))}</td><td>${cell(p.ce, oExpert(a, id, p.ce))}</td><td>${cell(p.dce, oExpert(a, id, p.dce))}${p.agreed === false ? ` <span class="pill">open</span>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+  }
+  function oAdoptPanel(m, a, adoption) {
+    const live = m.status === "live", ready = oAgreed(a) === a.queue.length;
+    if (a.recorded) return `<div class="note">Adopted by the members${adoption ? ` (item ${adoption.no})` : ""} and recorded on each skill on ${fmtWhen(a.recorded.at)}. They appear in the Skills catalogue.</div>`;
+    if (!adoption) return `<div class="factions"><span class="muted" style="font-size:13px;margin-right:auto">${ready ? "Every skill is agreed. Put the list to the members for adoption and approval." : `${a.queue.length - oAgreed(a)} skill${a.queue.length - oAgreed(a) === 1 ? "" : "s"} still to agree.`}</span>
+      <button class="btn primary" data-act="m-off-act" data-id="adopt" ${ready ? "" : "disabled"}>Put the list to the members for adoption</button></div>`;
+    const ok = adoption.status === "closed" && adoption.decision === "approved";
+    return `<div class="note"><b>With the members for adoption.</b> Item ${adoption.no}, <b>${esc(adoption.title)}</b>, asks the members to adopt this list. It can no longer change${adoption.voted ? "" : "; delete that item to make changes"}.</div>
+      <div class="filters">${mItemPill(adoption)}${adoption.voted ? `<span class="muted">${adoption.voted} of ${m.present} voted · ${M_ORDER.map((k) => `${esc(adoption.options[k])} ${adoption.tally[k]}`).join(" · ")}</span>` : ""}</div>
+      <div class="factions">${adoption.status === "pending" ? `<button class="btn green" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="open" ${live ? "" : "disabled"}>▶ Open voting on adoption</button>` : ""}
+        ${adoption.status === "open" ? `<button class="btn primary" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="closed">■ Close voting</button>` : ""}
+        ${adoption.status === "closed" ? `<label class="fl" style="min-width:240px">Decision of the Committee<select data-change="m-decision" data-id="${esc(adoption.id)}"><option value="">— Record the decision —</option>${Object.entries(M_DECISION).map(([k, l]) => `<option value="${k}" ${adoption.decision === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+        <button class="btn primary" data-act="m-off-act" data-id="record" ${ok ? "" : "disabled"} title="${ok ? "" : "Available once the members adopt the list (decision Approved)"}">Record the appointments</button></div>`;
+  }
   function mOfficials(m) {
-    const a = oItem(m);
+    const a = oItem(m), others = m.agenda.filter(isOff);
+    const chips = others.length > 1 ? `<div class="filters">${others.map((x) => `<button class="chip" data-act="m-off-pick" data-id="${esc(x.id)}" aria-pressed="${!!a && x.id === a.id}">Item ${x.no}: ${esc(x.title)}${x.recorded ? " ✓" : ""}</button>`).join("")}</div>` : "";
     if (!a) return `<div class="panel"><h2>Skill officials</h2><p class="muted" style="margin:0">For each Official Skill the meeting assigns, by consensus, a <b>Jury Chairperson</b> (one of the countries' Technical Delegates, drawn by the system so every country chairs the same number of juries), a <b>Chief Expert</b> and a <b>Deputy Chief Expert</b> (chosen together from the countries taking part in the skill).</p>
       <div class="factions"><button class="btn primary" data-act="m-off-new">＋ Add skill officials to the agenda</button></div></div>`;
-    const inf = oInfo(a), live = m.status === "live", open = a.status === "open", locked = !!a.recorded, sh = oShares(a);
+    const inf = oInfo(a), live = m.status === "live", open = a.status === "open", adoption = a.adoptionId ? m.agenda.find((x) => x.id === a.adoptionId) : null, locked = !!a.recorded || !!adoption, sh = oShares(a);
     const missing = COUNTRIES.filter(([c]) => !inf.eligible.includes(c));
     const head = `<div class="panel"><div class="panel-head"><div><h2>${esc(a.title)}</h2><div class="muted">Item ${a.no} · ${a.queue.length} Official Skill${a.queue.length === 1 ? "" : "s"} · TBD skills get their officials once they become Official</div></div>
       <div class="factions">${mItemPill(a)}${!open && !locked ? `<button class="btn green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open" ${live ? "" : "disabled"}>▶ Start this item</button>` : ""}
@@ -1347,23 +1370,20 @@
         const sk = rSkill(cur), p = a.posts[cur], part = inf.participants[cur] || [];
         const tiles = part.map((c) => { const role = p.ce === c ? "ce" : p.dce === c ? "dce" : "";
           return `<div class="ot ${role}">${flagImg(c, "lg")}<div class="w"><b>${esc(countryName(c))}</b><small>${oExpert(a, cur, c) ? `Expert: ${esc(oExpert(a, cur, c))}` : "Expert name to come"}</small>${(() => { const n = oLoad(a, c, cur); return n.ce || n.dce ? `<small class="load">Already: ${[n.ce ? `Chief Expert in ${n.ce}` : "", n.dce ? `Deputy in ${n.dce}` : ""].filter(Boolean).join(" · ")}</small>` : ""; })()}</div>
-            ${p.agreed ? (role ? `<span class="pill ${role === "ce" ? "good" : ""}">${role === "ce" ? "Chief Expert" : "Deputy"}</span>` : "")
+            ${p.agreed || locked ? (role ? `<span class="pill ${role === "ce" ? "good" : ""}">${role === "ce" ? "Chief Expert" : "Deputy"}</span>` : "")
               : `<div class="ob"><button class="btn small ${p.ce === c ? "primary" : ""}" data-act="m-off-ce" data-id="${esc(cur)}" data-k="ce" data-c="${c}" aria-pressed="${p.ce === c}">Chief Expert</button><button class="btn small ${p.dce === c ? "primary" : ""}" data-act="m-off-ce" data-id="${esc(cur)}" data-k="dce" data-c="${c}" aria-pressed="${p.dce === c}">Deputy</button></div>`}</div>`; }).join("");
         main = `<section class="panel is-open"><div class="sector-tag">${esc(sk.sector || "No sector")}</div>
           <div class="filters" style="align-items:center"><span class="num-badge">${a.queue.indexOf(cur) + 1}</span><h2 style="font-size:24px;margin:0">${esc(sk.name)}</h2>${p.agreed ? `<span class="pill good">Agreed</span>` : `<span class="pill live">Choosing</span>`}</div>
           <div class="muted" style="font-size:14px">Jury Chairperson: <b>${esc(countryName(p.jc))}</b> · ${esc(oTd(a, p.jc))}. Choose, as agreed in the room, the Chief Expert and the Deputy from the ${part.length} countries taking part. They must be two different countries.</div>
           <div class="otiles">${tiles || `<div class="note warn">No country has an active entry in this skill.</div>`}</div>
-          <div class="factions">${p.agreed ? `<button class="btn" data-act="m-off-unagree" data-id="${esc(cur)}">Change</button>` : `<button class="btn primary" data-act="m-off-agree" data-id="${esc(cur)}" ${p.ce && (p.dce || part.length < 2) ? "" : "disabled"}>✓ Agreed · next skill</button>`}</div></section>`;
+          <div class="factions">${locked ? "" : p.agreed ? `<button class="btn" data-act="m-off-unagree" data-id="${esc(cur)}">Change</button>` : `<button class="btn primary" data-act="m-off-agree" data-id="${esc(cur)}" ${p.ce && (p.dce || part.length < 2) ? "" : "disabled"}>✓ Agreed · next skill</button>`}</div></section>`;
       } else main = `<section class="panel"><h2>2 · Chief Expert and Deputy</h2><p class="muted" style="margin:0">${oAgreed(a)} of ${a.queue.length} skills agreed. ${open ? "Pick a skill on the left to show its participating countries to the room." : "Start this item to call the skills."}</p></section>`;
       ce = `<div class="rr"><div class="queue">${queue}</div><div style="display:grid;gap:18px">${main}</div></div>`;
     }
     // step 3: record
-    const all = a.jcConfirmed ? `<div class="panel"><div class="panel-head"><h2>3 · All appointments</h2>${locked ? `<span class="pill good">Recorded ${fmtWhen(a.recorded.at)}</span>` : ""}</div>
-      <div class="tablebox"><table><thead><tr><th>Skill</th><th>Jury Chairperson</th><th>Chief Expert</th><th>Deputy Chief Expert</th></tr></thead><tbody>${a.queue.map((id) => { const sk = rSkill(id), p = a.posts[id];
-        const cell = (c, name) => (c ? `<span class="fx">${flagImg(c, "sm")}<b>${esc(countryName(c))}</b></span><span class="sub">${esc(name || "Name to come")}</span>` : `<span class="muted">—</span>`);
-        return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${(inf.participants[id] || []).length} countries</span></td><td>${cell(p.jc, oTd(a, p.jc))}</td><td>${cell(p.ce, oExpert(a, id, p.ce))}</td><td>${cell(p.dce, oExpert(a, id, p.dce))}${p.agreed ? "" : ` <span class="pill">open</span>`}</td></tr>`; }).join("")}</tbody></table></div>
-      ${locked ? `<div class="note">Recorded on each skill. They appear in the Skills catalogue.</div>` : `<div class="factions"><button class="btn primary" data-act="m-off-act" data-id="record" ${oAgreed(a) === a.queue.length ? "" : "disabled"}>Record the appointments</button></div>`}</div>` : "";
-    return head + jc + ce + all;
+    const all = a.jcConfirmed ? `<div class="panel"><div class="panel-head"><h2>3 · The list of appointments</h2>${a.recorded ? `<span class="pill good">Recorded ${fmtWhen(a.recorded.at)}</span>` : ""}</div>
+      ${oTable(a)}${oAdoptPanel(m, a, adoption)}</div>` : "";
+    return chips + head + jc + ce + all;
   }
   function mCardOfficials(m, a) {
     const inf = oInfo(a), me = m.me, cur = a.current && a.posts[a.current] ? a.current : null;
@@ -1530,19 +1550,19 @@
     else if (a === "m-rgroup") { M.rgroup = id; render(true); }
     else if (a === "m-off-new") { const r = await api("POST", `/api/meetings/${mid}/agenda`, { kind: "officials" }, "Skill officials added to the agenda"); if (r) { M.offId = r.id; M.tab = "officials"; render(true); } }
     else if (a === "m-off-pick") { M.offId = id; M.tab = "officials"; render(true); }
-    else if (a === "m-off-draw") { const it = oItem(m); let reason = "";
+    else if (a === "m-off-draw") { const it = oItem(m); M.offId = it.id; let reason = "";
       if (it.draws.length) { reason = prompt("Why draw again? The reason is kept in the record, with every earlier draw."); if (!reason) return; }
       await api("POST", `${iurl(it.id)}/officials`, { action: "draw", reason }, "Jury Chairpersons drawn"); }
-    else if (a === "m-off-verify") { const it = oItem(m); const r = await api("POST", `${iurl(it.id)}/officials`, { action: "verify" }); if (r) toast(r.match ? "Checked: running the draw again from its code gives the same result." : "The current chairs differ from the draw: some were changed in the meeting."); }
-    else if (a === "m-off-act") { const it = oItem(m);
-      if (id === "record" && !confirm(`Record the Jury Chairperson, Chief Expert and Deputy for ${it.queue.length} skills? They are saved on each skill and can no longer change here.`)) return;
-      await api("POST", `${iurl(it.id)}/officials`, { action: id }, { "confirm-jc": "Jury Chairpersons confirmed", "reopen-jc": "Reopened", refresh: "List of skills rebuilt", record: "Appointments recorded" }[id] || ""); }
-    else if (a === "m-off-call") { const it = oItem(m); await api("POST", `${iurl(it.id)}/officials`, { action: "call", skillId: id }); }
-    else if (a === "m-off-ce") { const it = oItem(m), p = it.posts[id], k = t.dataset.k, c = t.dataset.c, other = k === "ce" ? "dce" : "ce";
+    else if (a === "m-off-verify") { const it = oItem(m); M.offId = it.id; const r = await api("POST", `${iurl(it.id)}/officials`, { action: "verify" }); if (r) toast(r.match ? "Checked: running the draw again from its code gives the same result." : "The current chairs differ from the draw: some were changed in the meeting."); }
+    else if (a === "m-off-act") { const it = oItem(m); M.offId = it.id;
+      if (id === "record" && !confirm(`The members adopted the list. Record the Jury Chairperson, Chief Expert and Deputy for ${it.queue.length} skills? They are saved on each skill and can no longer change here.`)) return;
+      await api("POST", `${iurl(it.id)}/officials`, { action: id }, { "confirm-jc": "Jury Chairpersons confirmed", "reopen-jc": "Reopened", refresh: "List of skills rebuilt", record: "Appointments recorded", adopt: "Put to the members for adoption" }[id] || ""); }
+    else if (a === "m-off-call") { const it = oItem(m); M.offId = it.id; await api("POST", `${iurl(it.id)}/officials`, { action: "call", skillId: id }); }
+    else if (a === "m-off-ce") { const it = oItem(m), p = it.posts[id], k = t.dataset.k, c = t.dataset.c, other = k === "ce" ? "dce" : "ce"; M.offId = it.id;
       const body = { action: "set-ce", skillId: id, [k]: p[k] === c ? "" : c }; if (p[other] === c && p[k] !== c) body[other] = "";
       await api("POST", `${iurl(it.id)}/officials`, body); }
-    else if (a === "m-off-agree") { const it = oItem(m); await api("POST", `${iurl(it.id)}/officials`, { action: "agree", skillId: id }, "Agreed"); }
-    else if (a === "m-off-unagree") { const it = oItem(m); await api("POST", `${iurl(it.id)}/officials`, { action: "unagree", skillId: id }); }
+    else if (a === "m-off-agree") { const it = oItem(m); M.offId = it.id; await api("POST", `${iurl(it.id)}/officials`, { action: "agree", skillId: id }, "Agreed"); }
+    else if (a === "m-off-unagree") { const it = oItem(m); M.offId = it.id; await api("POST", `${iurl(it.id)}/officials`, { action: "unagree", skillId: id }); }
     else if (a === "m-pgroup") { M.pgroup = id; render(true); }
     else if (a === "m-round-adopt") { const it = rItem(m); const r = await api("POST", `${iurl(it.id)}/adoption`, {}, "Put to the members for adoption"); if (r) render(true); }
     else if (a === "m-round-pick") { M.roundId = id; M.tab = "round"; render(true); }

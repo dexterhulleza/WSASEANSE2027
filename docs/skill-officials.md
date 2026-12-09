@@ -1,6 +1,6 @@
 # Skill officials: Jury Chairperson, Chief Expert and Deputy Chief Expert
 
-For each **Official Skill**, the meeting assigns by consensus a **Jury Chairperson**, a **Chief Expert** and a **Deputy Chief Expert**. Nobody votes. The Chair records what the room agrees. TBD skills get their officials once they become Official, in a later item.
+For each **Official Skill**, the meeting assigns by consensus a **Jury Chairperson**, a **Chief Expert** and a **Deputy Chief Expert**. The Chair records what the room agrees, and the members then adopt and approve the whole list with one vote. TBD skills get their officials once they become Official, in a later item.
 
 Add the item in Meetings → *Agenda & voting* → **＋ Add skill officials**, start it, and run it from the **Skill officials** tab.
 
@@ -32,15 +32,20 @@ Add the item in Meetings → *Agenda & voting* → **＋ Add skill officials**, 
 
 ![A country's screen](skill-officials/5-phone-country.png)
 
-## 3. Record
+## 3. Adoption by the members, then record
 
-![All appointments](skill-officials/6-all-appointments.png)
+![The list, with the members for adoption](skill-officials/6-all-appointments.png)
 
-When every skill is agreed, **Record the appointments** saves them on each skill.
+1. When the Jury Chairpersons are confirmed and every skill is agreed, **Put the list to the members for adoption** adds the agenda item *Adoption of the skill officials* (Adopt / Abstain / Do not adopt) right after this item.
+   - The proposal states how the Jury Chairpersons were drawn (countries in the draw, juries each, the draw code) and how many were changed in the meeting.
+   - Every member's ballot shows the full list: Jury Chairperson, Chief Expert and Deputy for each skill.
+2. While the list is with the members, nothing in it can change. Deleting the adoption item, which is possible only before anyone votes, reopens the list.
+3. The Chair opens and closes voting and records the decision from the same panel.
+4. Only when the decision is **Approved** can the Chair press **Record the appointments**, which saves them on each skill.
+   - They show in the Skills catalogue and in each skill's details.
+   - Names are kept current: the Jury Chairperson is the country's Technical Delegate, and the experts' names come from the entries.
 
-- They show in the Skills catalogue and in each skill's details.
-- Names are kept current: the Jury Chairperson is the country's Technical Delegate, and the experts' names come from the entries.
-- The item is then locked.
+![A member's ballot with the list](skill-officials/8-phone-adoption-ballot.png)
 
 ![Skills catalogue](skill-officials/7-catalogue.png)
 
@@ -49,5 +54,6 @@ When every skill is agreed, **Record the appointments** saves them on each skill
 - Only the Central Secretariat runs the item. The draw happens only while the item is open in the meeting.
 - A Jury Chairperson must be from a country with a registered Technical Delegate.
 - The Chief Expert and the Deputy are from countries with an active entry in the skill, and are never the same country.
-- Nothing is written to the skills until the Jury Chairpersons are confirmed and every skill is agreed.
+- Nothing is written to the skills until the Jury Chairpersons are confirmed, every skill is agreed, and the members have adopted the list (decision Approved).
+- While the list is with the members, it cannot change and the item cannot be reopened.
 - An item with a draw cannot be deleted or reset.
