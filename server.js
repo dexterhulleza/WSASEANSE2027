@@ -37,8 +37,11 @@ const DEFAULT_ROLES = [
   { id: 'tda', name: 'Technical Delegate Assistant', max: 2 },
   { id: 'tl', name: 'Team Leader', max: 10 },
 ];
+const DEFAULT_SECTORS = ['Construction and Building Technology', 'Creative Arts and Fashion', 'Information and Communication Technology',
+  'Manufacturing and Engineering Technology', 'Social and Personal Services', 'Transportation and Logistics'];
 const DEFAULT_SETTINGS = {
   hostCountries: ['SG', 'TH', 'PH'],
+  sectors: DEFAULT_SECTORS,
   windowStart: '2027-08-02',
   windowEnd: '2027-09-30',
   registration: {
@@ -49,12 +52,13 @@ const DEFAULT_SETTINGS = {
   roles: DEFAULT_ROLES,
   delegationReg: { open: '2026-10-30', close: '2027-04-30' },
 };
+// [host, skill, team size (team skills only), sector index in DEFAULT_SECTORS]
 const SEED_SKILLS = [
-  ['SG', '3D Digital Game Art'], ['SG', 'Cloud Computing'], ['SG', 'Software Applications Development'], ['SG', 'Web Technology'],
-  ['TH', 'Welding'], ['TH', 'Mechatronics', 2], ['TH', 'Mobile Robotics', 2],
-  ['PH', 'Electrical Installations'], ['PH', 'Plumbing and Heating'], ['PH', 'Cooking'], ['PH', 'Graphic Design Technology'],
-  ['PH', 'Hotel Reception'], ['PH', 'Restaurant Service'], ['PH', 'IT Network Systems Administration'],
-  ['PH', 'Refrigeration and Air Conditioning'], ['PH', 'Industry 4.0', 2], ['PH', 'Mechanical Engineering CAD'],
+  ['SG', '3D Digital Game Art', 0, 1], ['SG', 'Cloud Computing', 0, 2], ['SG', 'Software Applications Development', 0, 2], ['SG', 'Web Technology', 0, 2],
+  ['TH', 'Welding', 0, 3], ['TH', 'Mechatronics', 2, 3], ['TH', 'Mobile Robotics', 2, 3],
+  ['PH', 'Electrical Installations', 0, 0], ['PH', 'Plumbing and Heating', 0, 0], ['PH', 'Cooking', 0, 4], ['PH', 'Graphic Design Technology', 0, 1],
+  ['PH', 'Hotel Reception', 0, 4], ['PH', 'Restaurant Service', 0, 4], ['PH', 'IT Network Systems Administration', 0, 2],
+  ['PH', 'Refrigeration and Air Conditioning', 0, 0], ['PH', 'Industry 4.0', 2, 3], ['PH', 'Mechanical Engineering CAD', 0, 3],
 ];
 const UPLOAD_TYPES = {
   'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp',
@@ -419,6 +423,26 @@ route('PUT', '/api/settings/delegation', ({ user, body }) => {
   return { ok: true };
 });
 
+/* Skill sectors: the Central Secretariat assigns each skill to one sector. The
+   Provisional registration round calls skills sector by sector, A to Z. */
+const sectorsOf = (st) => (Array.isArray(st.sectors) && st.sectors.length ? st.sectors : DEFAULT_SECTORS);
+route('PUT', '/api/settings/sectors', ({ user, body }) => {
+  if (!isCentral(user)) fail(403, 'Only the Central Secretariat changes settings.');
+  const st = getSettings(), sectors = sectorsOf(st);
+  if (!body.skills || typeof body.skills !== 'object') fail(400, 'Nothing to save.');
+  const changes = [];
+  for (const [id, raw] of Object.entries(body.skills)) {
+    const sk = store.get('skills', id); if (!sk) fail(404, 'A skill was not found. Reload the page and try again.');
+    const sector = str(raw, 80);
+    if (sector && !sectors.includes(sector)) fail(400, `Unknown sector for ${sk.name}.`);
+    if ((sk.sector || '') === sector) continue;
+    store.put('skills', id, { ...sk, sector, updatedBy: user.id, updatedAt: Date.now() });
+    changes.push(`${sk.name}: ${sector || 'none'}`);
+  }
+  if (changes.length) changed(user, 'CENTRAL', 'Assigned skill sectors', changes.join('; '));
+  return { ok: true, changed: changes.length };
+});
+
 /* ================================================================= SKILLS */
 function skillFromBody(body, old, user, st) {
   const host = old ? old.host : (isCentral(user) ? str(body.host, 4) : user.country);
@@ -653,6 +677,10 @@ function tallyOf(item) {
 const resultsVisible = (m, a) => a.status === 'closed' && a.choiceSet !== 'none'
   && (m.settings.results === 'closed' || (m.settings.results === 'decided' && !!a.decision));
 const itemNo = (m, it) => m.agenda.indexOf(it) + 1;
+function closeItem(a) {
+  a.status = 'closed'; a.closedAt = Date.now();
+  if (a.kind === 'registration' && a.current) { const r = a.rounds[a.current]; if (r && r.status === 'open') { r.status = 'closed'; r.closedAt = Date.now(); } a.current = null; }
+}
 
 function meetingView(m, user, asCountry) {
   m = { ...m, settings: { ...MEETING_DEFAULTS, ...(m.settings || {}) }, attendance: m.attendance || {}, agenda: m.agenda || [] };
@@ -660,7 +688,8 @@ function meetingView(m, user, asCountry) {
     attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
   if (isCentral(user) && !asCountry) {
     return { ...head, attendance: m.attendance,
-      agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a) })) };
+      agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
+        ...(a.kind === 'registration' ? { summary: roundSummary(a) } : {}) })) };
   }
   const c = asCountry || user.country, s = m.settings;
   const open = m.agenda.find((a) => a.status === 'open') || null;
@@ -670,6 +699,17 @@ function meetingView(m, user, asCountry) {
   m.agenda.forEach((a, i) => {
     const votes = a.votes || {}, myVote = votes[c] || null;
     if (!(everything || a === open || a === lastClosed || myVote)) return;
+    if (a.kind === 'registration') {
+      // a country sees the skill in hand, its own answers and how many have answered;
+      // the totals per skill are on the projector and become visible here once a skill closes
+      const sum = roundSummary(a);
+      agenda.push({ id: a.id, no: i + 1, kind: 'registration', title: a.title, description: a.description, choiceSet: 'none', status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
+        queue: a.queue, current: a.current, confirmed: a.confirmed ? { at: a.confirmed.at } : null, myVote: null, options: {}, decision: '',
+        rounds: Object.fromEntries((a.queue || []).map((id) => { const r = a.rounds[id] || { answers: {} };
+          return [id, { status: r.status, mine: (r.answers || {})[c] || null, answered: s.showProgress || r.status === 'closed' ? Object.keys(r.answers || {}).length : null,
+            total: r.status === 'closed' ? sum[id] : null }]; })) });
+      return;
+    }
     const show = resultsVisible(m, a);
     agenda.push({ id: a.id, no: i + 1, title: a.title, description: a.description, choiceSet: a.choiceSet, remarksRule: a.remarksRule,
       options: optionsOf(a), status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
@@ -725,7 +765,7 @@ route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
     }
     if (body.status === 'closed') {
       m.attendanceOpen = false;
-      for (const a of m.agenda) if (a.status === 'open') { a.status = 'closed'; a.closedAt = Date.now(); }
+      for (const a of m.agenda) if (a.status === 'open') closeItem(a);
       what = 'Closed meeting';
     }
     if (body.status === 'upcoming') what = 'Moved meeting back to upcoming';
@@ -738,7 +778,7 @@ route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
 route('DELETE', '/api/meetings/:id', ({ user, params }) => {
   needCentral(user);
   const m = getMeeting(params.id);
-  if (m.agenda.some((a) => Object.keys(a.votes || {}).length)) fail(409, 'Votes have been cast in this meeting, so it cannot be deleted.');
+  if (m.agenda.some((a) => Object.keys(a.votes || {}).length || (a.kind === 'registration' && (hasAnswers(a) || a.confirmed)))) fail(409, 'Votes or registration answers have been recorded in this meeting, so it cannot be deleted.');
   store.del('meetings', m.id);
   changed(user, 'CENTRAL', 'Deleted meeting', m.title);
   return { ok: true };
@@ -803,7 +843,11 @@ function itemFields(body, it) {
 route('POST', '/api/meetings/:id/agenda', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id);
-  const it = { id: newId(), title: '', description: '', choiceSet: 'approve', labels: null, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, ...itemFields({ title: '', ...body }, null) };
+  const reg = body.kind === 'registration';
+  const it = reg
+    ? { id: newId(), kind: 'registration', title: 'Provisional registration round', description: '', choiceSet: 'none', labels: null, remarksRule: 'off', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {},
+      ...itemFields({ title: str(body.title, 200) || 'Provisional registration round', description: body.description }, null), choiceSet: 'none', ...newRound(getSettings()) }
+    : { id: newId(), title: '', description: '', choiceSet: 'approve', labels: null, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, ...itemFields({ title: '', ...body }, null) };
   m.agenda.push(it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Added agenda item', `${m.title} · ${it.title}`);
   return { ok: true, id: it.id };
@@ -811,7 +855,9 @@ route('POST', '/api/meetings/:id/agenda', ({ user, params, body }) => {
 route('PUT', '/api/meetings/:id/agenda/:item', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id), it = itemOf(m, params.item);
-  Object.assign(it, itemFields(body, it)); saveMeeting(m);
+  const f = itemFields(body, it);
+  if (it.kind === 'registration') { delete f.choiceSet; delete f.labels; delete f.remarksRule; }
+  Object.assign(it, f); saveMeeting(m);
   changed(user, 'CENTRAL', 'Edited agenda item', `${m.title} · item ${itemNo(m, it)}`);
   return { ok: true };
 });
@@ -819,6 +865,7 @@ route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
   needCentral(user);
   const m = getMeeting(params.id), it = itemOf(m, params.item);
   if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
+  if (it.kind === 'registration' && (hasAnswers(it) || it.confirmed)) fail(409, 'Countries have answered in this round, so it cannot be deleted.');
   m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
   return { ok: true };
@@ -835,11 +882,15 @@ route('POST', '/api/meetings/:id/agenda/:item/status', ({ user, params, body }) 
   if (!['pending', 'open', 'closed'].includes(s)) fail(400, 'Unknown status.');
   if (s === 'open') {
     needLive(m);
-    for (const a of m.agenda) if (a !== it && a.status === 'open') { a.status = 'closed'; a.closedAt = Date.now(); }
+    for (const a of m.agenda) if (a !== it && a.status === 'open') closeItem(a);
     it.openedAt = Date.now(); it.closedAt = null;
   }
   if (s === 'closed') it.closedAt = Date.now();
-  if (s === 'pending') { if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item.'); it.openedAt = null; it.closedAt = null; }
+  if (s === 'pending') { if (Object.keys(it.votes || {}).length || (it.kind === 'registration' && hasAnswers(it))) fail(409, it.kind === 'registration' ? 'Countries have answered in this round.' : 'Votes have been cast on this item.'); it.openedAt = null; it.closedAt = null; }
+  if (it.kind === 'registration') {
+    if (it.confirmed && s !== 'closed') fail(409, 'This round is confirmed and can no longer change.');
+    if (s !== 'open' && it.current) { const r = it.rounds[it.current]; if (r && r.status === 'open') { r.status = 'closed'; r.closedAt = Date.now(); } it.current = null; }
+  }
   it.status = s; saveMeeting(m);
   const verb = s === 'open' ? (it.choiceSet === 'none' ? 'Started item' : 'Opened voting') : s === 'closed' ? (it.choiceSet === 'none' ? 'Finished item' : 'Closed voting') : 'Reset item';
   changed(user, 'CENTRAL', verb, `${m.title} · item ${itemNo(m, it)}`);
@@ -870,6 +921,141 @@ route('POST', '/api/meetings/:id/agenda/:item/vote', ({ user, params, body }) =>
   saveMeeting(m);
   changed(user, c, first ? 'Voted' : 'Changed vote', `${m.title} · item ${itemNo(m, it)}`);
   return { ok: true };
+});
+
+/* ============================================== PROVISIONAL REGISTRATION ROUND */
+// An agenda item of kind 'registration'. The Chair calls each skill in turn,
+// sector by sector and A to Z within a sector. Each present country answers
+// Join (with 1 or 2 competitors for an individual skill, or 1 team for a team
+// skill) or Not joining. When the Chair confirms the round, every answer
+// becomes Provisional entries in one go. Countries that were absent register
+// afterwards in the Entries tab while the Provisional stage is open.
+const MAX_INDIVIDUAL = 2;
+const hasAnswers = (it) => Object.values(it.rounds || {}).some((r) => Object.keys(r.answers || {}).length);
+function roundQueue(st) {
+  const sectors = sectorsOf(st), rank = (sk) => { const i = sectors.indexOf(sk.sector); return i < 0 ? sectors.length : i; };
+  return store.all('skills')
+    .filter((sk) => sk.status !== 'Withdrawn' && sk.open !== false && isHostCountry(sk.host, st))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'en'))
+    .map((sk) => sk.id);
+}
+function newRound(st) {
+  const queue = roundQueue(st);
+  return { queue, current: null, rounds: Object.fromEntries(queue.map((id) => [id, { status: 'pending', answers: {} }])), confirmed: null };
+}
+function roundOf(it) { if (it.kind !== 'registration') fail(400, 'This agenda item is not a registration round.'); return it; }
+const skillLabel = (id) => { const sk = store.get('skills', id); return sk ? `${sk.host} ${sk.name}` : id; };
+function roundSummary(it) {
+  // per skill: countries joining, competitors (team skill: teams × team size), entries to create
+  const out = {};
+  for (const id of it.queue || []) {
+    const sk = store.get('skills', id) || {}, r = (it.rounds || {})[id] || { answers: {} };
+    const joined = Object.entries(r.answers || {}).filter(([, a]) => a.join);
+    const entries = joined.reduce((t, [, a]) => t + a.count, 0);
+    out[id] = { joining: joined.length, notJoining: Object.values(r.answers || {}).filter((a) => !a.join).length, entries,
+      competitors: sk.type === 'Team' ? entries * (Number(sk.teamSize) || 1) : entries };
+  }
+  return out;
+}
+
+route('POST', '/api/meetings/:id/agenda/:item/round', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = roundOf(itemOf(m, params.item)), act = body.action;
+  if (it.confirmed) fail(409, 'This round is confirmed and its entries were created. It can no longer change.');
+  const close = (id) => { const r = it.rounds[id]; if (r && r.status === 'open') { r.status = 'closed'; r.closedAt = Date.now(); } };
+  const open = (id) => {
+    needLive(m);
+    if (!it.rounds[id]) fail(404, 'That skill is not in this round.');
+    if (it.status !== 'open') { for (const a of m.agenda) if (a !== it && a.status === 'open') closeItem(a); it.status = 'open'; it.openedAt = it.openedAt || Date.now(); it.closedAt = null; }
+    if (it.current && it.current !== id) close(it.current);
+    Object.assign(it.rounds[id], { status: 'open', openedAt: Date.now(), closedAt: null });
+    it.current = id;
+  };
+  let what;
+  if (act === 'refresh') {
+    if (hasAnswers(it)) fail(409, 'Countries have answered, so the list of skills can no longer be rebuilt.');
+    Object.assign(it, newRound(getSettings())); what = 'Rebuilt registration round';
+  } else if (act === 'open') { open(str(body.skillId, 80)); what = `Called skill ${skillLabel(it.current)}`; }
+  else if (act === 'close') {
+    if (!it.current) fail(409, 'No skill is open.');
+    close(it.current); what = `Closed skill ${skillLabel(it.current)}`; it.current = null;
+  } else if (act === 'next') {
+    const from = it.current ? it.queue.indexOf(it.current) : -1;
+    if (it.current) close(it.current);
+    const next = it.queue.slice(from + 1).find((id) => it.rounds[id].status === 'pending') || it.queue.find((id) => it.rounds[id].status === 'pending');
+    if (next) { open(next); what = `Called skill ${skillLabel(next)}`; } else { it.current = null; what = 'Finished calling skills'; }
+  } else fail(400, 'Unknown action.');
+  saveMeeting(m);
+  changed(user, 'CENTRAL', what, `${m.title} · item ${itemNo(m, it)}`);
+  return { ok: true, current: it.current };
+});
+
+route('POST', '/api/meetings/:id/agenda/:item/answer', ({ user, params, body }) => {
+  const m = getMeeting(params.id); needLive(m);
+  const it = roundOf(itemOf(m, params.item));
+  const c = isCentral(user) ? str(body.country, 4) : isCountry(user) ? user.country : fail(403, 'Answers come from Country Secretariat accounts.');
+  if (!COUNTRIES[c]) fail(400, 'Choose a valid country.');
+  if (it.confirmed) fail(409, 'This round is already confirmed.');
+  if (it.status !== 'open') fail(409, 'The registration round is not open.');
+  const skillId = str(body.skillId, 80), r = it.rounds[skillId];
+  if (!r) fail(404, 'That skill is not in this round.');
+  if (r.status !== 'open' || it.current !== skillId) fail(409, 'The Chair has moved on from this skill. Register for it in the Entries tab, or ask the Chair to reopen it.');
+  if (!(m.attendance[c] || {}).present) fail(409, isCentral(user) ? `${COUNTRIES[c]} is not marked present.` : 'Confirm attendance before answering.');
+  const sk = store.get('skills', skillId); if (!sk) fail(404, 'Skill not found.');
+  const join = body.join === true;
+  let count = 0;
+  if (join) {
+    if (sk.type === 'Team') {
+      if (body.count !== undefined && Number(body.count) !== 1) fail(400, 'A country can send only 1 team in a team skill.');
+      count = 1;
+    } else {
+      count = Number(body.count);
+      if (!Number.isInteger(count) || count < 1 || count > MAX_INDIVIDUAL) fail(400, `Choose 1 or ${MAX_INDIVIDUAL} competitors.`);
+    }
+  }
+  const first = !r.answers[c];
+  if (!first && !m.settings.allowChange) fail(409, 'Your answer is already recorded. Changes are not allowed in this meeting.');
+  r.answers[c] = { join, count, at: Date.now(), by: user.id, ...(isCentral(user) ? { byCentral: true } : {}) };
+  saveMeeting(m);
+  const what = join ? (sk.type === 'Team' ? '1 team' : `${count} competitor${count === 1 ? '' : 's'}`) : 'not joining';
+  changed(user, asOf(user, c), first ? 'Answered registration' : 'Changed registration answer', `${m.title} · ${sk.host} ${sk.name}: ${what}`);
+  return { ok: true };
+});
+
+route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
+  needCentral(user);
+  const m = getMeeting(params.id), it = roundOf(itemOf(m, params.item));
+  if (it.confirmed) fail(409, 'This round is already confirmed.');
+  if (it.current) fail(409, 'Close the skill in hand first.');
+  if (!hasAnswers(it)) fail(409, 'No country has answered yet.');
+  const all = store.all('entries'), now = Date.now(), tag = `Registered at ${m.title}`;
+  let created = 0, upgraded = 0; const review = [];
+  db.exec('BEGIN');
+  try {
+    for (const skillId of it.queue) {
+      const sk = store.get('skills', skillId); if (!sk) continue;
+      for (const [c, a] of Object.entries((it.rounds[skillId] || {}).answers || {})) {
+        const mine = all.filter((e) => e.skillId === skillId && e.country === c && decisionOf(e) !== 'Withdrawn').sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+        const want = a.join ? a.count : 0;
+        // earlier entries (e.g. from the Interest stage) are moved to Provisional first
+        for (const e of mine.slice(0, want)) {
+          if (STAGES.indexOf(e.stage || 'Interest') < STAGES.indexOf('Provisional')) { store.put('entries', e.id, { ...e, stage: 'Provisional', updatedBy: user.id, updatedAt: now }); upgraded++; }
+        }
+        for (let k = mine.length; k < want; k++) {
+          store.put('entries', newId(), { skillId, country: c, competitors: '', expert: '', notes: tag, stage: 'Provisional', decision: 'Pending',
+            source: { meeting: m.id, item: it.id }, createdBy: user.id, createdAt: now, updatedBy: user.id, updatedAt: now });
+          created++;
+        }
+        if (mine.length > want) review.push(`${c} ${sk.name}: ${mine.length} earlier entr${mine.length === 1 ? 'y' : 'ies'}, answered ${a.join ? want : 'not joining'}`);
+      }
+    }
+    it.confirmed = { at: now, by: user.id, created, upgraded, review };
+    it.status = 'closed'; it.closedAt = now;
+    saveMeeting(m);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  changed(user, 'CENTRAL', 'Confirmed registration round', `${m.title} · ${created} new Provisional entr${created === 1 ? 'y' : 'ies'}${upgraded ? `, ${upgraded} moved to Provisional` : ''}${review.length ? ` · to review: ${review.join('; ')}` : ''}`);
+  return { ok: true, created, upgraded, review };
 });
 
 /* =============================================================== BRANDING */
@@ -1025,6 +1211,18 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
     const names = new Map(db.prepare('SELECT id, name FROM users').all().map((r) => [r.id, r.name]));
     rows = [['Meeting', 'Item', 'Agenda item', 'Status', 'Decision', 'Country', 'Attendance', 'Representative', 'Position', 'Vote', 'Remarks', 'Cast by', 'Voted at']];
     m.agenda.forEach((a, i) => {
+      if (a.kind === 'registration') {
+        for (const id of a.queue || []) {
+          const sk = store.get('skills', id) || { name: id }, r = (a.rounds || {})[id] || { answers: {} };
+          for (const c of memberCodes()) {
+            const v = (r.answers || {})[c], at = m.attendance[c] || {};
+            const ans = !v ? 'No answer' : !v.join ? 'Not joining' : sk.type === 'Team' ? 'Join: 1 team' : `Join: ${v.count} competitor${v.count === 1 ? '' : 's'}`;
+            rows.push([m.title, i + 1, `${a.title}: ${sk.sector || 'No sector'} · ${sk.host || ''} ${sk.name}`, r.status, a.confirmed ? 'Entries created' : '', COUNTRIES[c], at.present ? 'Present' : 'Absent', at.delegate || '', at.position || '',
+              ans, '', v ? names.get(v.by) || '' : '', v ? new Date(v.at).toISOString() : '']);
+          }
+        }
+        return;
+      }
       const o = optionsOf(a);
       for (const c of memberCodes()) {
         const v = (a.votes || {})[c], at = m.attendance[c] || {};
@@ -1098,8 +1296,8 @@ function bootstrap() {
   if (!db.prepare('SELECT 1 FROM kv WHERE key = ?').get('settings')) putSettings(DEFAULT_SETTINGS);
   if (db.prepare('SELECT COUNT(*) AS n FROM skills').get().n === 0) {
     const now = Date.now();
-    for (const [host, name, team] of SEED_SKILLS) {
-      store.put('skills', `${host.toLowerCase()}-${slug(name)}`, { host, name, type: team ? 'Team' : 'Individual', teamSize: team || '', status: 'Proposed', open: true,
+    for (const [host, name, team, sector] of SEED_SKILLS) {
+      store.put('skills', `${host.toLowerCase()}-${slug(name)}`, { host, name, type: team ? 'Team' : 'Individual', teamSize: team || '', sector: DEFAULT_SECTORS[sector], status: 'Proposed', open: true,
         city: '', venue: '', c1: '', c3: '', workstations: '', min: '', max: '', infra: '', consumables: '', techLead: '', workshopManager: '', gaps: '', notes: '', createdAt: now, updatedAt: now });
     }
     console.log(`Seeded ${SEED_SKILLS.length} proposed skills.`);

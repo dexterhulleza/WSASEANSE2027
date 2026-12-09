@@ -1,79 +1,74 @@
-# Proposal: Provisional registration as a live meeting round
+# Provisional registration as a live meeting round
 
-> Status: **proposal only, not built yet.** The screenshots are mockups in the registry's current design system.
+> Status: **built**, on branch `claude/provisional-registration-session`. No pull request yet. The screenshots below are from the running app, with sample data.
 
-## Why change
+## Decisions taken
 
-Today, after the meeting, each country fills in Provisional entries one by one in the **Entries** tab. Hosts only see demand once every country has finished. Disagreements then have to be settled by email after the meeting.
+| Question | Decision |
+|---|---|
+| Sectors | Six sectors. The administrator (Central Secretariat) assigns each skill to a sector in the Central tab. |
+| Host's own skill | Host countries answer like everyone else. |
+| When entries are created | All at once, when the Chair confirms at the end. |
+| Absent countries | They register afterwards in the Entries tab while the Provisional stage is open. |
 
-Under this proposal the registration happens **during the meeting**. The Chairperson calls each skill in turn, and every country answers at once from its phone or laptop. Everyone sees the demand for each skill before the meeting moves on.
+## The process
 
-## The new process
-
-1. **Chair calls a skill.** Skills are called **sector by sector**, and alphabetically by skill name within each sector. Sectors are also called alphabetically:
-   - Construction and Building Technology
-   - Creative Arts and Fashion
-   - Information and Communication Technology
-   - Manufacturing and Engineering Technology
-   - Social and Personal Services
-2. **Countries answer.** Each present country answers **Join** or **Not joining**. If it joins, it says how many competitors it will send:
-   - **Individual skill:** 1 or 2 competitors (a maximum of 2 per country).
-   - **Team skill:** 1 team only. The team size comes from the skill (e.g. 2 competitors), and the country can't change it.
-3. **Live tally.** The Chair console and the projector show:
-   - who has answered
-   - total competitors against the skill's minimum and maximum (or workstations)
-4. **Chair closes the skill and moves to the next one.** A country can change its answer until the skill is closed. The Chair can reopen a skill if a delegate made a mistake.
-5. **Results and confirmation.** At the end, a skill × country matrix shows every answer. When the Chair presses **Create N Provisional entries**, the registry creates one entry per competitor. For a team skill it creates one entry per team. Every entry starts as **Pending**.
+1. **The Chair calls each skill.** Skills are called sector by sector, in this order, and A to Z within each sector:
+   1. Construction and Building Technology
+   2. Creative Arts and Fashion
+   3. Information and Communication Technology
+   4. Manufacturing and Engineering Technology
+   5. Social and Personal Services
+   6. Transportation and Logistics
+2. **Each present country answers Join or Not joining.**
+   - **Individual skill:** a country that joins sends 1 or 2 competitors.
+   - **Team skill:** a country that joins sends 1 team. The team size is set on the skill.
+3. **The count is live.** The Chair console and the projector show who has answered, the countries joining, and the competitors against the skill's minimum and maximum.
+4. **The Chair closes the skill and calls the next.** A country can change its answer until then. The Chair can reopen any skill.
+5. **The Chair confirms the round.** This creates every Provisional entry at once: one per competitor, or one per team for a team skill. All entries start as **Pending**. After that the round is locked.
 
 ## Screenshots
 
-### A. Chair console: calling skills in sector order
-![Chair console](provisional-registration/a-chair-console.png)
+### 1. Central tab: the sector of each skill
+![Skill sectors](provisional-registration/1-settings-sectors.png)
 
-### B. Country (phone): individual skill, 1 or 2 competitors
-![Phone, individual skill](provisional-registration/b-phone-individual.png)
+### 2. Chair console: skills by sector, live answers, results
+![Chair console](provisional-registration/2-chair-console.png)
 
-### C. Country (phone): team skill, 1 team only
-![Phone, team skill](provisional-registration/c-phone-team.png)
+### 3. Country phone: individual skill (1 or 2 competitors) and team skill (1 team)
+<img src="provisional-registration/3a-phone-individual.png" width="320"> <img src="provisional-registration/3b-phone-team.png" width="320">
 
-### D. Projector: live tally
-![Projector](provisional-registration/d-projector.png)
+### 4. Projector
+![Projector](provisional-registration/4-projector.png)
 
-### E. Results matrix and entry creation
-![Results](provisional-registration/e-summary.png)
+### 5. Results before confirming
+![Results](provisional-registration/5-results.png)
+
+### 6. After confirming: the round is locked and the entries are created
+![Confirmed](provisional-registration/6-confirmed.png)
+
+<img src="provisional-registration/7-phone-done.png" width="320">
 
 ## Rules the server enforces
 
 | Rule | Behaviour |
 |---|---|
-| Who can answer | Only countries marked **Present** in the meeting, while the skill is open |
-| Individual skill | `competitors` must be 1 or 2 |
-| Team skill | `teams` is fixed at 1; the count comes from the skill's team size |
-| Changing an answer | Allowed until the Chair closes the skill; each change is logged |
-| Withdrawn / former-host skills | Left out of the queue automatically |
-| Duplicates | Confirming twice never creates entries twice: the round stores the IDs of the entries it created |
+| Who answers | Countries marked **Present**, and only for the skill in hand. The Central Secretariat can record an answer for a present country; the record shows that Central entered it. |
+| Individual skill | 1 or 2 competitors |
+| Team skill | 1 team only |
+| Changing an answer | Allowed until the Chair moves on, unless the meeting setting *Allow changing a vote* is off. Every change is in the activity log. |
+| Which skills are listed | Active skills of current host countries. Withdrawn skills, skills closed for entries and skills of former hosts are left out. |
+| Confirming | Only with no skill open, and only once. Earlier entries a country already made in a skill count toward its answer. Extra earlier entries are listed for review and never deleted. |
+| Locking | Once confirmed, the round can't be changed or deleted. A meeting with answers can't be deleted. |
 
-## What changes in the app
+## Technical summary
 
-- **Skills** get a new **Sector** field (one of the five sectors above). The queue order is: sector, then skill name.
-- **Meetings** get a new agenda item type, **Provisional registration round**. When added, it builds the queue from the active skills.
-- **New API:**
-  - `POST /api/meetings/:id/items/:item/answers`: a country's answer.
-  - `POST …/advance`, `POST …/reopen` and `POST …/confirm`: Chair only.
-- **Updates are live** over the existing SSE channel. The Chair console, the projector and the phones refresh without reloading.
-- **CSV export** of the results matrix, for the minutes.
-- **Entries tab stays.** A country absent from the meeting can still register until Provisional registration closes (8 Jan 2027). Entries made in the meeting can be edited there afterwards (e.g. competitor names).
-
-## After the meeting
-
-Hosts review demand per skill with a simple rule:
-- **Below minimum:** the host decides whether the skill continues, perhaps as a Demo Skill.
-- **Within range:** all entries are Accepted.
-- **Above maximum:** the host can cap it at 1 per country; second competitors go to **Reserve**.
-
-## Decisions needed
-
-1. **Sector for each skill.** The mockup uses the five sectors above. Please confirm the list and assign each skill.
-2. **Host's own skill.** Should the host country answer for its own skill like everyone else, or be counted as joining automatically?
-3. **Entry creation.** Should entries be created only when the Chair confirms at the end (recommended), or as each skill closes?
-4. **Absent countries.** Should they be able to answer remotely while the round is open, or only through the Entries tab afterwards?
+- **Settings:** `settings.sectors` holds the six sectors, and each skill gets a `sector` field. `PUT /api/settings/sectors` is for Central only. New installs seed the sector for each sample skill.
+- **Agenda item:** a registration round is an agenda item with `kind: "registration"`. It stores `queue` (skill IDs in calling order), `current`, `rounds[skillId] = { status, answers[country] = { join, count } }` and `confirmed`.
+- **API endpoints:**
+  - `POST /api/meetings/:id/agenda/:item/round`: the actions open, next, close and refresh.
+  - `POST /api/meetings/:id/agenda/:item/answer`
+  - `POST /api/meetings/:id/agenda/:item/confirm`: creates the entries in one transaction.
+- **What countries see:** a country receives only its own answers and the number of countries that have answered. It sees a skill's totals only after that skill closes.
+- **CSV:** the meeting CSV has one row per skill and country for the round.
+- **Tests:** `test/registration-round.test.js` covers sector rules, the calling order, the answer limits, Central recording an answer, confirming, locking and the CSV.
