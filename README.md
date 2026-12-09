@@ -57,6 +57,18 @@ Countries absent from the meeting register afterwards in the Entries tab while t
 
 More screenshots: [docs/provisional-registration-session.md](docs/provisional-registration-session.md).
 
+
+## Skill officials
+
+After the registration round, a **Skill officials** agenda item assigns, by consensus and skill by skill, the **Jury Chairperson**, the **Chief Expert** and the **Deputy Chief Expert** of every Official Skill.
+
+- **Jury Chairpersons** are drawn by the system from the countries' Technical Delegates. Every country chairs the same number of juries, give or take one. Where those shares allow, the chair is not from a country taking part in the skill or hosting it; this rule can be switched off in the meeting.
+- The meeting can change any chair, then confirms. Each draw has a code that anyone can use to check it, and redraws need a reason.
+- The **Chief Expert** and the **Deputy** are chosen together from the countries taking part in the skill. They are never the same country.
+- **Record the appointments** saves them on the skills.
+
+See [docs/skill-officials.md](docs/skill-officials.md).
+
 ## Look and feel
 
 The interface uses the same light design system as the OCM voting app: a blue header (`#0a3a7a` to `#0f4ea6`), white cards with soft shadows and 12px corners, underline tabs and system fonts. There is no dark mode, and no web fonts are loaded from Google (the Content Security Policy blocks external fonts).
