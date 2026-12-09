@@ -250,6 +250,10 @@ body.auth-mode main { max-width: none; padding: 0; display: block; }
 .mlist button[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(18,89,195,.12); }
 .mlist button b { display: block; } .mlist button small { color: var(--muted); }
 .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+img.flag { display: inline-block; object-fit: cover; border-radius: 4px; box-shadow: 0 0 0 1px rgba(15,23,42,.12); background: #fff; flex: none; }
+img.flag.sm { width: 36px; height: 24px; } img.flag.lg { width: 48px; height: 32px; } img.flag.xl { width: 96px; height: 64px; } img.flag.pj { width: 72px; height: 48px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+.projector .vg .cc { min-width: 36px; height: 24px; font-size: 11px; }
+.flagrow { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; }
 .ccard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; gap: 12px; align-items: flex-start; box-shadow: var(--shadow); }
 .ccard.present { border-color: #a7e3bf; background: linear-gradient(0deg, #fff, #f4fbf7); }
 .aitem { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start; }
@@ -291,6 +295,23 @@ body.auth-mode main { max-width: none; padding: 0; display: block; }
 .projector .vg { border-radius: 12px; padding: 12px 14px; background: rgba(255,255,255,.06); font-weight: 700; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
 .projector .vg.done { background: rgba(59,130,246,.25); } .projector .vg.absent { opacity: .35; }
 .projector .vg.yes { background: rgba(22,163,74,.35); } .projector .vg.no { background: rgba(220,38,38,.35); } .projector .vg.abstain { background: rgba(148,163,184,.3); }
+.projector .vgrid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.projector .vg { justify-content: flex-start; gap: 10px; }
+.projector .vg .pw { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-width: 0; flex: 1; line-height: 1.15; overflow: hidden; } .projector .vg .pw small { max-width: 100%; }
+.projector .vg .pw small { font-size: 13px; font-weight: 500; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.projector .vg .ic { font-size: 20px; }
+.projector .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.projector .rg { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+.projector .rg.present { background: rgba(22,163,74,.18); border-color: rgba(74,222,128,.45); }
+.projector .rg.absent { opacity: .45; }
+.projector .rg .pw { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-width: 0; flex: 1; line-height: 1.2; }
+.projector .rg .pw b { font-size: 19px; }
+.projector .rg .rep, .projector .rg .pos { max-width: 100%; }
+.projector .rg .rep { font-size: 16px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.projector .rg .pos { font-size: 13px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.projector .rg .st { font-size: 13px; font-weight: 700; margin-top: 6px; opacity: .9; } .projector .rg.present .st { color: #4ade80; }
+.projector .cc { background: rgba(255,255,255,.14); color: #fff; }
+.projector .rg .cc { min-width: 72px; height: 48px; font-size: 18px; border-radius: 6px; }
 .projector .exit { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); color: #fff; padding: 7px 12px; border-radius: 9px; cursor: pointer; font-weight: 600; }
 @media (max-width: 860px) {
   .aitem { grid-template-columns: auto 1fr; } .aitem .ctl { grid-column: 1 / -1; justify-content: flex-start; }

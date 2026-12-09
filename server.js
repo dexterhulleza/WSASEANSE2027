@@ -461,6 +461,48 @@ route('PUT', '/api/skills/:id', ({ user, params, body }) => {
   return { ok: true, note: d.c1 && d.c3 && dayDiff(d.c1, d.c3) !== 2 ? 'C1 to C3 is usually three consecutive days.' : '' };
 });
 
+/* A skill can be deleted once its host declines it (status Withdrawn) or the
+   country is no longer a host. Central may delete it with its entries and
+   files; the host country may delete its own withdrawn skill if nobody entered. */
+const skillDeletable = (sk, st) => sk.status === 'Withdrawn' || !isHostCountry(sk.host, st);
+function deleteSkill(sk) {
+  const ents = store.all('entries').filter((e) => e.skillId === sk.id);
+  const files = db.prepare("SELECT id FROM files WHERE (scope = 'skill' AND target = ?)" + (ents.length ? ` OR (scope = 'entry' AND target IN (${ents.map(() => '?').join(',')}))` : '')).all(sk.id, ...ents.map((e) => e.id));
+  db.exec('BEGIN');
+  try {
+    for (const e of ents) store.del('entries', e.id);
+    for (const f of files) db.prepare('DELETE FROM files WHERE id = ?').run(f.id);
+    store.del('skills', sk.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  for (const f of files) fs.rmSync(path.join(UPLOAD_DIR, f.id), { force: true });
+  return { entries: ents.length, files: files.length };
+}
+const deletedNote = (n) => (n.entries || n.files ? ` · removed ${n.entries} entr${n.entries === 1 ? 'y' : 'ies'} and ${n.files} document${n.files === 1 ? '' : 's'}` : '');
+route('DELETE', '/api/skills/:id', ({ user, params }) => {
+  const st = getSettings(); const sk = store.get('skills', params.id); if (!sk) fail(404, 'Skill not found.');
+  if (!skillDeletable(sk, st)) fail(400, 'Only a withdrawn skill, or a skill of a country that is no longer a host, can be deleted. Set the status to Withdrawn first.');
+  if (!isCentral(user)) {
+    if (!(isCountry(user) && user.country === sk.host)) fail(403, "You can only delete your own country's skills.");
+    if (store.all('entries').some((e) => e.skillId === sk.id)) fail(400, 'Countries have entries in this skill. Ask the Central Secretariat to delete it.');
+  }
+  const n = deleteSkill(sk);
+  changed(user, asOf(user, sk.host), 'Deleted skill', `${sk.host} · ${sk.name}${isHostCountry(sk.host, st) ? '' : ' (no longer a host)'}${deletedNote(n)}`);
+  return { ok: true, ...n };
+});
+route('DELETE', '/api/hosts/:c/skills', ({ user, params }) => {
+  if (!isCentral(user)) fail(403, 'Only the Central Secretariat can do this.');
+  const st = getSettings(), c = params.c;
+  if (!COUNTRIES[c]) fail(404, 'Unknown country.');
+  if (isHostCountry(c, st)) fail(400, `${COUNTRIES[c]} is still a host country. Untick it under Host countries first, or delete withdrawn skills one by one.`);
+  const list = store.all('skills').filter((sk) => sk.host === c);
+  if (!list.length) fail(400, `${COUNTRIES[c]} has no skills.`);
+  const n = { entries: 0, files: 0 };
+  for (const sk of list) { const r = deleteSkill(sk); n.entries += r.entries; n.files += r.files; }
+  changed(user, asOf(user, c), 'Deleted skills of former host', `${c} · ${list.length} skill${list.length === 1 ? '' : 's'}: ${list.map((sk) => sk.name).join(', ')}${deletedNote(n)}`);
+  return { ok: true, skills: list.length, ...n };
+});
+
 /* ================================================================== HOSTS */
 route('PUT', '/api/hosts/:c', ({ user, params, body }) => {
   const st = getSettings(), c = params.c;
@@ -713,7 +755,8 @@ route('POST', '/api/meetings/:id/checkin', ({ user, params, body }) => {
   const m = getMeeting(params.id); needLive(m);
   if (!m.attendanceOpen) fail(409, 'The roll call is not open.');
   const delegate = str(body.delegate, 100); if (!delegate) fail(400, 'Enter the name of the representative attending.');
-  m.attendance[user.country] = { present: true, delegate, at: Date.now(), by: user.id, markedBy: 'country' };
+  const prev = m.attendance[user.country] || {};
+  m.attendance[user.country] = { present: true, delegate, position: 'position' in body ? str(body.position, 80) : prev.position || '', at: Date.now(), by: user.id, markedBy: 'country' };
   saveMeeting(m);
   changed(user, user.country, 'Confirmed attendance', `${m.title} · ${delegate}`);
   return { ok: true };
@@ -724,7 +767,7 @@ route('POST', '/api/meetings/:id/attendance/:c', ({ user, params, body }) => {
   if (!COUNTRIES[c]) fail(400, 'Choose a valid country.');
   const old = m.attendance[c] || {};
   const present = 'present' in body ? !!body.present : !!old.present;
-  m.attendance[c] = { ...old, present, delegate: 'delegate' in body ? str(body.delegate, 100) : old.delegate || '',
+  m.attendance[c] = { ...old, present, delegate: 'delegate' in body ? str(body.delegate, 100) : old.delegate || '', position: 'position' in body ? str(body.position, 80) : old.position || '',
     at: present ? old.at || Date.now() : null, by: user.id, markedBy: present ? (old.present ? old.markedBy : 'central') : null };
   saveMeeting(m);
   changed(user, asOf(user, c), present ? 'Marked present' : 'Marked absent', `${m.title} · ${COUNTRIES[c]}`);
@@ -861,6 +904,45 @@ route('POST', '/api/branding/logo', async ({ req, user, query }) => {
   changed(user, 'CENTRAL', 'Changed event logo', str(query.get('name'), 150));
   return { ok: true, id };
 }, { raw: true });
+/* Country flags, shown on the meeting projector and attendance cards. PNG, JPG,
+   WEBP or SVG; served with a sandbox CSP so an SVG can never run script. */
+const FLAG_TYPES = { ...LOGO_TYPES, 'image/svg+xml': (b) => /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(b.subarray(0, 2048).toString('utf8')) && !/<script|\son\w+\s*=|javascript:/i.test(b.toString('utf8')) };
+route('GET', '/api/flags/:c', ({ req, res, params }) => {
+  const f = (getSettings().flags || {})[params.c];
+  if (!f || !fs.existsSync(path.join(UPLOAD_DIR, f.id))) fail(404, 'No flag.');
+  const etag = `"${f.id}"`, headers = { 'Cache-Control': 'no-cache', ETag: etag, 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'", 'X-Content-Type-Options': 'nosniff' };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return undefined; }
+  const file = path.join(UPLOAD_DIR, f.id);
+  res.writeHead(200, { ...headers, 'Content-Type': f.mime, 'Content-Length': fs.statSync(file).size });
+  fs.createReadStream(file).pipe(res);
+  return undefined;
+}, { auth: 'none' });
+route('POST', '/api/flags/:c', async ({ req, user, params }) => {
+  if (!isCentral(user)) fail(403, 'Only the Central Secretariat changes country flags.');
+  const c = params.c; if (!COUNTRIES[c]) fail(404, 'Unknown country.');
+  const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (!FLAG_TYPES[mime]) fail(415, 'Upload the flag as SVG, PNG, JPG or WEBP.');
+  const buf = await readBody(req, 1024 * 1024);
+  if (!buf.length) fail(400, 'The file is empty.');
+  if (!FLAG_TYPES[mime](buf)) fail(415, mime === 'image/svg+xml' ? 'This SVG is not accepted. Use a plain SVG without scripts, or a PNG.' : "This file isn't a valid image.");
+  const id = `flag-${c.toLowerCase()}-` + crypto.randomBytes(8).toString('hex');
+  fs.writeFileSync(path.join(UPLOAD_DIR, id), buf);
+  const st = getSettings(), flags = { ...(st.flags || {}) }, old = flags[c];
+  flags[c] = { id, mime, size: buf.length, by: user.id, at: Date.now() };
+  putSettings({ ...st, flags });
+  if (old) fs.rmSync(path.join(UPLOAD_DIR, old.id), { force: true });
+  changed(user, asOf(user, c), 'Changed country flag', COUNTRIES[c]);
+  return { ok: true, id };
+}, { raw: true });
+route('DELETE', '/api/flags/:c', ({ user, params }) => {
+  if (!isCentral(user)) fail(403, 'Only the Central Secretariat changes country flags.');
+  const c = params.c, st = getSettings(), flags = { ...(st.flags || {}) }, old = flags[c];
+  if (!old) fail(404, 'No flag to remove.');
+  delete flags[c]; putSettings({ ...st, flags });
+  fs.rmSync(path.join(UPLOAD_DIR, old.id), { force: true });
+  changed(user, asOf(user, c), 'Removed country flag', COUNTRIES[c]);
+  return { ok: true };
+});
 route('DELETE', '/api/branding/logo', ({ user }) => {
   if (!isCentral(user)) fail(403, 'Only the Central Secretariat changes the event logo.');
   const st = getSettings(), old = (st.branding || {}).logoId;
@@ -941,12 +1023,12 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
     const m = getMeeting(params.kind.slice(8, -4));
     const dec = { approved: 'Approved', not_approved: 'Not approved', deferred: 'Deferred', noted: 'Noted' };
     const names = new Map(db.prepare('SELECT id, name FROM users').all().map((r) => [r.id, r.name]));
-    rows = [['Meeting', 'Item', 'Agenda item', 'Status', 'Decision', 'Country', 'Attendance', 'Representative', 'Vote', 'Remarks', 'Cast by', 'Voted at']];
+    rows = [['Meeting', 'Item', 'Agenda item', 'Status', 'Decision', 'Country', 'Attendance', 'Representative', 'Position', 'Vote', 'Remarks', 'Cast by', 'Voted at']];
     m.agenda.forEach((a, i) => {
       const o = optionsOf(a);
       for (const c of memberCodes()) {
         const v = (a.votes || {})[c], at = m.attendance[c] || {};
-        rows.push([m.title, i + 1, a.title, a.status, dec[a.decision] || '', COUNTRIES[c], at.present ? 'Present' : 'Absent', at.delegate || '',
+        rows.push([m.title, i + 1, a.title, a.status, dec[a.decision] || '', COUNTRIES[c], at.present ? 'Present' : 'Absent', at.delegate || '', at.position || '',
           a.choiceSet === 'none' ? 'n/a' : v ? o[v.choice] : 'No vote', v ? v.remarks : '', v ? names.get(v.by) || '' : '', v ? new Date(v.at).toISOString() : '']);
       }
     });

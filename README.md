@@ -6,6 +6,7 @@ A web registry for the Central, Host and Country Secretariats:
 - **Entries**: Country Secretariats register competitors or teams in any skill, only while a registration stage (Interest, Provisional, Definitive) is open. The stage is set by the schedule, never chosen by hand.
 - **Delegations**: each country registers its Official Delegate, Technical Delegate, Technical Delegate Assistants, Team Leaders and any extra roles, within the places the Central Secretariat allows.
 - **Host desk**: host countries manage their skills, host information and documents, and record a decision on every entry they receive.
+- **Deleting skills**: a skill can be deleted once its host declines it (status *Withdrawn*) or the country is unticked under Host countries. The host country can delete its own withdrawn skill while no country has entered it; the Central Secretariat can delete it together with its entries and documents. The Central tab lists countries that are no longer hosts but still have skills, with one button to delete all of them. Skills of a former host can't be edited; tick the country again to keep them. Every deletion is in the activity log.
 - **Meetings**: Organizing Committee meetings with a roll call, voting on each agenda item (Approve / Abstain / Disapprove, or Accept / Abstain / Do not accept) with remarks, the Committee's decisions, a projector view and CSV minutes. See [Meetings](#meetings).
 - **Central**: registration periods, host countries, roles and places, accounts, the event logo, demand vs capacity, entry decisions, CSV exports and an activity log.
 
@@ -21,7 +22,7 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 2. Start the meeting and open the roll call. Each country confirms attendance from its own account; Central can also mark a country present or absent. Quorum is a simple majority of member countries.
 3. Open one item at a time (opening an item closes any other open item). Votes and remarks appear live; close voting and record the decision (Approved, Not approved, Deferred, Noted).
 4. **Country screen** settings decide what countries see: the full agenda or only the current item, results (never, after voting closes, or live), the per-country breakdown, the "x of y have voted" count, and whether a vote can be changed until voting closes. A preview shows exactly what a chosen country sees.
-5. **Projector view** for the room, and **CSV** export of attendance, votes and remarks (the minutes).
+5. **Projector view** for the room, and **CSV** export of attendance, votes and remarks (the minutes). The projector shows each country's **flag** and the **name and position of its representative**, on the roll call and on every vote. Set them under Attendance → *Representative & flag* (the flag is uploaded once and used for every meeting: SVG, PNG, JPG or WEBP up to 1 MB; without one, the country code is shown). Countries can also give the representative's name and position when they check in.
 
 **Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or the result of the last item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
 
@@ -149,7 +150,7 @@ The registry holds names and contact details of competitors (some may be under 1
 
 ```bash
 npm start      # http://localhost:3000 (set COOKIE_SECURE=false, ADMIN_EMAIL, ADMIN_PASSWORD)
-npm test       # end-to-end checks of the permission, registration and meeting rules
+npm test       # end-to-end checks of the permission, registration, meeting and skill-deletion rules
 ```
 
 Requires Node.js 22.13 or later. No `npm install` needed.

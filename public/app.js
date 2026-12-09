@@ -58,6 +58,9 @@
   const isHost = (c) => (S.settings.hostCountries || []).includes(c);
   const skillById = (id) => S.skills.find((s) => s.id === id);
   const canEditSkill = (sk) => S.isCentral || (member() && member().country === sk.host && isHost(sk.host));
+  // Withdrawn by the host, or the country is no longer a host: the skill can be deleted.
+  const canDeleteSkill = (sk) => (sk.status === "Withdrawn" || !isHost(sk.host)) && (S.isCentral || !!(member() && member().country === sk.host));
+  const formerHostPill = (sk) => (isHost(sk.host) ? "" : ` <span class="pill bad" title="${esc(countryName(sk.host))} is no longer a host country">Not a host</span>`);
   const canEditEntry = (e) => S.isCentral || (member() && member().country === e.country);
   const canSeeEntry = (e) => { if (S.isCentral) return true; const m = member(); if (!m) return false; const sk = skillById(e.skillId); return e.country === m.country || (sk && sk.host === m.country); };
   const canDecide = (e) => { if (S.isCentral) return true; const m = member(); const sk = skillById(e.skillId); return !!(m && sk && m.country === sk.host && isHost(sk.host)); };
@@ -168,6 +171,9 @@
   function busyTyping() { const a = document.activeElement; return !!(a && a.matches("input, select, textarea") && (a.closest("#main form") || a.closest("#modal"))); }
   function scheduleRefresh() { if (busyTyping() || !$("#modal").hidden) { S.deferred = true; return; } S.deferred = false; refresh(); }
   function resolveNames() {}
+  const flagOf = (c) => ((S.settings && S.settings.flags) || {})[c];
+  const flagSrc = (c) => { const f = flagOf(c); return f ? `/api/flags/${c}?v=${encodeURIComponent(f.id)}` : ""; };
+  const flagImg = (c, cls = "") => (flagOf(c) ? `<img class="flag ${cls}" src="${flagSrc(c)}" alt="Flag of ${esc(countryName(c))}">` : `<span class="cc ${cls === "lg" ? "lg" : ""}">${esc(c)}</span>`);
   const logoSrc = () => { const b = (S.settings && S.settings.branding) || {}; return `/api/branding/logo${b.logoId ? `?v=${encodeURIComponent(b.logoId)}` : S.logoBust ? `?v=${S.logoBust}` : ""}`; };
   function syncLogo() { const img = $("#brand-logo"); const src = logoSrc(); if (img && img.getAttribute("src") !== src) img.setAttribute("src", src); }
 
@@ -231,7 +237,7 @@
         <td class="num">${seeEntries ? `${d.n}<span class="sub">${d.countries} countr${d.countries === 1 ? "y" : "ies"}</span>` : "<span class='muted'>—</span>"}</td>
         <td>${seeEntries ? meter(d) + (d.left !== null ? `<span class="sub num">${d.left >= 0 ? d.left + " left" : -d.left + " over"}</span>` : "") : "<span class='muted'>—</span>"}</td>
         <td>${seeEntries ? `<span class="pill ${d.cls}">${esc(d.label)}</span>` : "<span class='muted'>—</span>"}</td>
-        <td>${statusPill(s.status)}</td></tr>`; }).join("")}
+        <td>${statusPill(s.status)}${formerHostPill(s)}</td></tr>`; }).join("")}
       </tbody></table></div>`;
   }
   function viewSkills() {
@@ -241,7 +247,7 @@
     const seeEntries = S.isCentral || !!member();
     return `<div class="pagehead"><div><h1>Skills catalogue</h1>
       <p class="muted">Every skill offered by the host countries. Competition window ${fmtDate(S.settings.windowStart)} – ${fmtDate(S.settings.windowEnd)} (tentative). Select a skill for details, documents and entries.</p></div></div>
-      <div class="stats"><div class="stat"><b>${liveSkills.length}</b><span>Skills</span></div><div class="stat"><b>${new Set(liveSkills.map((s) => s.host)).size}</b><span>Hosts</span></div>
+      <div class="stats"><div class="stat"><b>${liveSkills.length}</b><span>Skills</span></div><div class="stat"><b>${new Set(liveSkills.map((s) => s.host).filter(isHost)).size}</b><span>Hosts</span></div>
       ${seeEntries ? `<div class="stat"><b>${S.totals.entries}</b><span>Entries</span></div><div class="stat"><b>${S.totals.countries}</b><span>Countries entering</span></div>` : ""}</div>
       ${regBanner()}
       ${!seeEntries && S.ready ? accessNote() : ""}
@@ -289,10 +295,11 @@
     const ents = S.entries.filter((e) => e.skillId === sk.id && canSeeEntry(e));
     const others = Math.max(0, ((S.stats[sk.id] || {}).n || 0) - ents.filter(isActive).length);
     const canAdd = canAddEntries() && sk.open !== false && sk.status !== "Withdrawn";
-    openModal(`<div class="sheet-head"><div><span class="host">${esc(sk.host)}</span> ${statusPill(sk.status)}<h2 style="margin-top:6px">${esc(sk.name)}</h2><span style="color:var(--band-muted)">${esc(countryName(sk.host))}${sk.city ? " · " + esc(sk.city) : ""}</span></div>
+    openModal(`<div class="sheet-head"><div><span class="host">${esc(sk.host)}</span> ${statusPill(sk.status)}${formerHostPill(sk)}<h2 style="margin-top:6px">${esc(sk.name)}</h2><span style="color:var(--band-muted)">${esc(countryName(sk.host))}${sk.city ? " · " + esc(sk.city) : ""}</span></div>
       <button class="x" data-act="close">Close</button></div>
       <div class="sheet-body">
-        <div class="panel"><div class="panel-head"><h3>Details</h3>${editable ? `<button class="btn small" data-act="edit-skill" data-id="${esc(sk.id)}">Edit skill</button>` : ""}</div>
+        <div class="panel"><div class="panel-head"><h3>Details</h3><div style="display:flex;gap:6px;flex-wrap:wrap">${editable && isHost(sk.host) ? `<button class="btn small" data-act="edit-skill" data-id="${esc(sk.id)}">Edit skill</button>` : ""}${canDeleteSkill(sk) ? `<button class="btn small danger" data-act="del-skill" data-id="${esc(sk.id)}" data-sure-label="${S.isCentral && (S.stats[sk.id] || {}).n ? `Confirm: delete skill and ${(S.stats[sk.id] || {}).n} entr${(S.stats[sk.id] || {}).n === 1 ? "y" : "ies"}` : "Confirm delete"}">Delete skill</button>` : ""}</div></div>
+        ${!isHost(sk.host) ? `<div class="note warn">${esc(countryName(sk.host))} is no longer a host country, so this skill can't be edited. ${S.isCentral ? "Delete it, or tick the country again under Host countries to keep it." : ""}</div>` : sk.status === "Withdrawn" && canDeleteSkill(sk) ? `<div class="note">This skill is withdrawn. It can be deleted${S.isCentral ? " together with its entries and documents" : " if no country has entered it"}.</div>` : ""}
         <dl class="facts">
           <dt>Type</dt><dd>${esc(sk.type || "Individual")}${sk.type === "Team" && sk.teamSize ? ` · ${esc(sk.teamSize)} per team` : ""}</dd>
           <dt>Venue</dt><dd>${esc(sk.venue) || "<span class='muted'>TBC</span>"}${sk.city ? ", " + esc(sk.city) : ""}</dd>
@@ -405,6 +412,17 @@
   }
 
   /* ---- Central ---- */
+  function formerHostsPanel() {
+    const former = [...new Set(S.skills.filter((sk) => !isHost(sk.host)).map((sk) => sk.host))].sort();
+    if (!former.length) return "";
+    return `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>Skills of countries no longer hosting</h2></div>
+      <p class="muted" style="margin:0">These countries were unticked under Host countries but still have skills. The skills can't be edited. Delete them (with their entries and documents), or tick the country again to keep them.</p>
+      <div class="tablebox"><table><thead><tr><th>Country</th><th>Skills</th><th class="num">Active entries</th><th></th></tr></thead><tbody>
+      ${former.map((c) => { const list = S.skills.filter((sk) => sk.host === c); const n = list.reduce((t, sk) => t + ((S.stats[sk.id] || {}).n || 0), 0);
+        return `<tr><td><span class="host">${esc(c)}</span> ${esc(countryName(c))}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">${list.map((sk) => `<button class="chip" data-act="open-skill" data-id="${esc(sk.id)}">${esc(sk.name)}</button>`).join("")}</div></td><td class="num">${n}</td>
+        <td style="white-space:nowrap"><button class="btn small danger" data-act="del-host-skills" data-id="${esc(c)}" data-sure-label="Confirm: delete ${list.length} skill${list.length === 1 ? "" : "s"}${n ? ` and ${n} entr${n === 1 ? "y" : "ies"}` : ""}">Delete ${list.length} skill${list.length === 1 ? "" : "s"}</button></td></tr>`; }).join("")}
+      </tbody></table></div></div>`;
+  }
   function viewCentral() {
     const live = [...S.skills].sort((a, b) => (a.host || "").localeCompare(b.host || "") || (a.name || "").localeCompare(b.name || ""));
     const pendingUsers = S.users.filter((u) => u.status === "pending");
@@ -412,6 +430,7 @@
     const entries = [...S.entries].sort((a, b) => ((skillById(a.skillId) || {}).name || "").localeCompare((skillById(b.skillId) || {}).name || "") || a.country.localeCompare(b.country));
     return `<div class="pagehead"><div><h1>Central Secretariat</h1><p class="muted">Settings, accounts, demand vs capacity, entry decisions and the activity log.</p></div>
       <div class="filters"><a class="btn" href="/api/export/entries.csv">Export entries</a><a class="btn" href="/api/export/delegates.csv">Export delegations</a><a class="btn" href="/api/export/skills.csv">Export skills</a></div></div>
+      ${formerHostsPanel()}
       <div class="grid2">
         <div class="panel"><h2>Settings</h2>
           <form class="f" data-form="settings"><div class="frow">
@@ -440,7 +459,7 @@
       </div>
       <div class="panel"><div class="panel-head"><h2>Demand vs capacity</h2><span class="muted">Active entries exclude Withdrawn and Reserve</span></div>
         ${live.length ? `<div class="tablebox"><table><thead><tr><th>Host</th><th>Skill</th><th class="num">Min</th><th class="num">Max</th><th class="num">Entries</th><th class="num">Countries</th><th class="num">Accepted</th><th>Demand</th><th>Rule to apply</th><th>Status</th></tr></thead><tbody>
-          ${live.map((s) => { const d = demand(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
+          ${live.map((s) => { const d = demand(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${formerHostPill(s)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
           </tbody></table></div>` : `<div class="empty">No skills yet.</div>`}</div>
       <div class="panel"><div class="panel-head"><h2>Entry decisions</h2><span class="muted">Set each entry's decision; edit an entry to change its stage</span></div>
         ${entries.length ? entryTable(entries, { showSkill: true, decide: true }) : `<div class="empty">No entries yet. Country Secretariats add them from their entries page.</div>`}</div>
@@ -785,6 +804,7 @@
       <p class="muted">Confirm that ${esc(countryName(m.me))} is present. Only countries marked present can vote.</p>
       <form class="f" data-form="m-checkin" data-id="${esc(m.id)}">
         <label class="fl">Name of representative attending<input type="text" name="delegate" id="m-delegate" required maxlength="100" autocomplete="name" value="${esc(me.delegate || (S.me && S.me.name) || "")}"></label>
+        <label class="fl">Position <small>optional, e.g. Official Delegate</small><input type="text" name="position" id="m-position" maxlength="80" value="${esc(me.position || "")}"></label>
         <button class="btn primary lg block" type="submit">✓ We are present</button></form></section>`;
   }
   const mCardNotPresent = (a) => `<section class="focus">${mHead("Voting is open", a, true)}<div class="note warn">Your country is not marked present, so you cannot vote on this item. Ask the Central Secretariat to mark you present.</div></section>`;
@@ -864,11 +884,11 @@
   }
   function mAttendance(m) {
     const cards = COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
-      return `<div class="ccard ${at.present ? "present" : ""}"><span class="cc lg">${c}</span><div style="flex:1;min-width:0"><b>${esc(n)}</b>
+      return `<div class="ccard ${at.present ? "present" : ""}">${flagImg(c, "lg")}<div style="flex:1;min-width:0"><b>${esc(n)}</b>
         <div style="font-size:13px;margin-top:2px"><span class="dot ${at.present ? "on" : ""}"></span> ${at.present ? `Present · ${mTime(at.at)}` : "Not checked in"}</div>
-        ${at.delegate ? `<div class="muted" style="font-size:12px;margin-top:2px">${esc(at.delegate)}${at.markedBy === "central" ? " · marked by Central" : ""}</div>` : ""}
+        ${at.delegate ? `<div style="font-size:13px;margin-top:4px"><b>${esc(at.delegate)}</b>${at.position ? `<span class="muted"> · ${esc(at.position)}</span>` : ""}</div>${at.markedBy === "central" ? `<div class="muted" style="font-size:12px">marked by Central</div>` : ""}` : ""}
         <div class="filters" style="margin-top:10px;gap:6px">${at.present ? `<button class="btn small" data-act="m-mark" data-id="${c}" data-present="0">Mark absent</button>` : `<button class="btn small green" data-act="m-mark" data-id="${c}" data-present="1">Mark present</button>`}
-        <button class="btn small" data-act="m-delegate" data-id="${c}">Name</button></div></div></div>`; }).join("");
+        <button class="btn small" data-act="m-delegate" data-id="${c}">Representative &amp; flag</button></div></div></div>`; }).join("");
     return `<div class="panel"><div class="filters">
       <label class="switch"><input type="checkbox" data-change="m-attendance" ${m.attendanceOpen ? "checked" : ""} ${m.status !== "live" ? "disabled" : ""}><i></i>${m.attendanceOpen ? "Roll call open: countries can check in" : "Roll call closed"}</label>
       <span class="spacer"></span><span class="pill ${m.quorumMet ? "good" : "warn"}">${m.quorumMet ? "Quorum met" : `Quorum needs ${m.quorum}`}</span>
@@ -955,10 +975,11 @@
       <span class="spacer"></span><div style="text-align:right"><div style="font-size:34px;font-weight:800">${m.present}/${m.total}</div><div class="sub" style="font-size:15px">present · quorum ${m.quorumMet ? "met" : "not met"}</div></div>
       <a class="exit" href="#meetings" style="margin-left:14px;text-decoration:none">Exit</a></div>`;
     if (!a) return `<div class="projector">${head}<div><div class="sub">Roll call</div><h1>${m.attendanceOpen ? "Delegations, please confirm your attendance" : "Waiting for the next agenda item"}</h1></div>
-      <div class="vgrid">${COUNTRIES.map(([c]) => `<div class="vg ${(m.attendance[c] || {}).present ? "done" : "absent"}"><span>${c}</span><span style="font-size:13px">${(m.attendance[c] || {}).present ? "Present" : "—"}</span></div>`).join("")}</div></div>`;
+      <div class="rgrid">${COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
+        return `<div class="rg ${at.present ? "present" : "absent"}">${flagImg(c, "pj")}<div class="pw"><b>${esc(n)}</b>${at.delegate ? `<span class="rep">${esc(at.delegate)}</span>` : ""}${at.position ? `<span class="pos">${esc(at.position)}</span>` : ""}<span class="st">${at.present ? "✓ Present" : "Not checked in"}</span></div></div>`; }).join("")}</div></div>`;
     const closed = a.status === "closed";
     const grid = COUNTRIES.map(([c, n]) => { const v = a.votes[c], at = m.attendance[c] || {};
-      return `<div class="vg ${!at.present && !v ? "absent" : v ? (closed ? v.choice : "done") : ""}" title="${esc(n)}"><span>${c}</span><span>${v ? (closed ? M_ICON[v.choice] : "✓") : at.present ? "…" : "—"}</span></div>`; }).join("");
+      return `<div class="vg ${!at.present && !v ? "absent" : v ? (closed ? v.choice : "done") : ""}" title="${esc(n)}">${flagImg(c, "sm")}<span class="pw"><b>${c}</b>${at.delegate ? `<small>${esc(at.delegate)}</small>` : ""}</span><span class="ic">${v ? (closed ? M_ICON[v.choice] : "✓") : at.present ? "…" : "—"}</span></div>`; }).join("");
     const boxes = closed ? `<div class="big">${M_ORDER.map((k) => `<div class="box ${k}"><div class="n">${a.tally[k]}</div><div class="l">${esc(a.options[k])}</div></div>`).join("")}</div>${a.decision ? `<div style="font-size:30px;font-weight:800">Decision: ${M_DECISION[a.decision]}</div>` : ""}`
       : `<div class="big"><div class="box" style="grid-column:span 3"><div class="n">${a.voted}<span style="font-size:40px;opacity:.6"> / ${m.present}</span></div><div class="l">votes received. Results are shown when voting closes.</div></div></div>`;
     return `<div class="projector">${head}<div><div class="sub">Agenda item ${a.no} · ${closed ? "Voting closed" : `<span style="color:#4ade80">● Voting open</span>`}</div><h1>${esc(a.title)}</h1></div>${boxes}<div class="vgrid">${grid}</div></div>`;
@@ -1017,7 +1038,14 @@
     }
     else if (a === "m-mark") await api("POST", `/api/meetings/${mid}/attendance/${id}`, { present: t.dataset.present === "1" });
     else if (a === "m-delegate") { const at = m.attendance[id] || {};
-      formSheet(`Representative for ${countryName(id)}`, m.title, `<form class="f" data-form="m-delegate" data-id="${esc(m.id)}" data-item="${id}"><label class="fl">Name<input type="text" name="delegate" maxlength="100" value="${esc(at.delegate || "")}"></label><p class="err" id="form-err" hidden></p><div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`); }
+      formSheet(`${countryName(id)}: representative and flag`, `${m.title} · shown on the projector`, `<form class="f" data-form="m-delegate" data-id="${esc(m.id)}" data-item="${id}">
+        <label class="fl">Name of representative<input type="text" name="delegate" maxlength="100" value="${esc(at.delegate || "")}"></label>
+        <label class="fl">Position <small>optional, e.g. Official Delegate</small><input type="text" name="position" maxlength="80" value="${esc(at.position || "")}"></label>
+        <div class="fl">Flag <small>used for every meeting</small>
+          <div class="flagrow">${flagOf(id) ? `<img class="flag xl" src="${flagSrc(id)}" alt="Current flag"><button type="button" class="btn small danger" data-act="m-flag-del" data-id="${id}">Remove flag</button>` : `<span class="cc lg">${esc(id)}</span><span class="muted" style="font-size:13px">No flag yet. The country code is shown instead.</span>`}</div>
+          <input type="file" name="flag" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" aria-label="Upload flag"><small class="muted" style="display:block;margin-top:4px">SVG, PNG, JPG or WEBP, up to 1 MB. A 3:2 image without a border looks best.</small></div>
+        <p class="err" id="form-err" hidden></p><div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`); }
+    else if (a === "m-flag-del") { if (!confirmOnce("Confirm remove")) return; if (await api("DELETE", `/api/flags/${id}`, undefined, "Flag removed")) { closeModal(); render(true); } }
     else if (a === "m-reset-att") { if (!confirm("Mark every country absent?")) return; await api("POST", `/api/meetings/${mid}/attendance-reset`, {}, "Attendance reset"); }
     else if (a === "m-item-new") mItemForm(m, null);
     else if (a === "m-item-edit") mItemForm(m, m.agenda.find((x) => x.id === id));
@@ -1034,7 +1062,7 @@
   async function meetingSubmit(form, kind, fd) {
     const v = (k) => String(fd.get(k) || "").trim();
     const mid = encodeURIComponent(form.dataset.id || ""), item = form.dataset.item;
-    if (kind === "m-checkin") return api("POST", `/api/meetings/${mid}/checkin`, { delegate: v("delegate") }, "Attendance confirmed");
+    if (kind === "m-checkin") return api("POST", `/api/meetings/${mid}/checkin`, { delegate: v("delegate"), position: v("position") }, "Attendance confirmed");
     if (kind === "m-vote") {
       const d = M.drafts[item]; if (!d || !d.choice) return;
       const m = liveMeeting(), it = m && m.agenda.find((x) => x.id === item);
@@ -1051,7 +1079,13 @@
       return;
     }
     if (kind === "m-delegate") { const m = S.meetings.find((x) => x.id === form.dataset.id), at = (m && m.attendance[item]) || {};
-      if (await api("POST", `/api/meetings/${mid}/attendance/${item}`, { present: !!at.present, delegate: v("delegate") }, "Saved")) { closeModal(); render(true); } return; }
+      const file = form.querySelector('input[name="flag"]').files[0];
+      if (file) {
+        const type = file.type || ({ svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" })[(file.name.split(".").pop() || "").toLowerCase()] || "";
+        if (file.size > 1024 * 1024) return formErr("The flag is over 1 MB.");
+        if (!(await api("POST", `/api/flags/${item}`, file, "", { raw: true, type, noRefresh: true }))) return;
+      }
+      if (await api("POST", `/api/meetings/${mid}/attendance/${item}`, { present: !!at.present, delegate: v("delegate"), position: v("position") }, "Saved")) { closeModal(); render(true); } return; }
     if (kind === "m-item") {
       const body = { title: v("title"), description: v("description"), remarksRule: v("remarksRule") };
       if (fd.has("choiceSet")) body.choiceSet = v("choiceSet");
@@ -1092,6 +1126,8 @@
     else if (a === "f-host") { S.filter.host = t.dataset.v; render(true); }
     else if (a === "add-skill") skillForm(null);
     else if (a === "edit-skill") skillForm(skillById(id));
+    else if (a === "del-skill") { if (!confirmOnce(t.dataset.sureLabel || "Confirm delete")) return; if (await api("DELETE", `/api/skills/${encodeURIComponent(id)}`, undefined, "Skill deleted")) closeModal(); }
+    else if (a === "del-host-skills") { if (!confirmOnce(t.dataset.sureLabel || "Confirm delete")) return; await api("DELETE", `/api/hosts/${encodeURIComponent(id)}/skills`, undefined, "Skills deleted"); }
     else if (a === "add-entry") { if (!canAddEntries()) { toast(currentStage() ? "Your account can't add entries yet." : "Registration is closed."); return; } entryForm(null, t.dataset.skill); }
     else if (a === "edit-entry") entryForm(S.entries.find((x) => x.id === id));
     else if (a === "entry-docs") entryDocsSheet(id);
