@@ -221,11 +221,27 @@ test('after confirmation, late changes: a country asks, the Chair agrees and it 
   assert.equal(r.status, 200); assert.equal(r.data.applied.created, 2);
   assert.equal(await active(cloud, 'TH'), 2);
   assert.equal((await central('POST', `${url}/late`, { action: 'request', country: 'TH', skillId: cloud, join: false })).data.applied.withdrawn, 2);
-  // the adopted round answers stay as adopted; the country sees its new position
-  assert.equal((await roundItem(central)).rounds[cloud].answers.PH.join, false);
+  // every table follows the applied late changes: the console's answers and summary...
+  const now = await roundItem(central), ca = now.rounds[cloud].answers;
+  assert.deepEqual([ca.PH.join, ca.PH.count, ca.PH.late.adopted.join], [true, 1, false]);
+  assert.deepEqual([ca.TH.join, ca.TH.late.adopted.count], [false, 1]);
+  assert.ok(!ca.VN.late, 'unchanged answers are not marked');
+  assert.equal(now.rounds[mech].answers.PH.late.adopted, null, 'no answer in the round');
+  assert.deepEqual([now.summary[cloud].joining, now.summary[cloud].entries], [2, 3]);
+  assert.equal(now.summary[mech].class, 'Official');
+  assert.ok(now.lateApplied >= 5);
+  // ...and the countries' screens
+  const phRound = await roundItem(ph);
+  assert.equal(phRound.rounds[cloud].mine.join, true); assert.equal(phRound.rounds[cloud].total.entries, 3);
+  // the adoption ballot keeps the adopted record
+  assert.equal((await central('PUT', `/api/meetings/${mid}`, { settings: { showAgenda: true } })).status, 200);
+  const ballot = (await meeting(sg)).agenda.find((a) => a.adoptionOf === rid);
+  assert.equal(ballot.results.answers[cloud].PH.join, false);
   assert.deepEqual((await meeting(ph)).late.mine[cloud], { join: true, count: 1 });
   const csv = await central('GET', `/api/export/meeting-${mid}.csv`);
   assert.match(csv.data, /late change · SG Cloud Computing.*applied.*Thailand.*1 competitor → not joining/);
+  assert.match(csv.data, /Cloud Computing.*Philippines.*Join: 1 competitor \(late change; adopted: Not joining\)/);
+  assert.match(csv.data, /Cloud Computing.*Thailand.*Not joining \(late change; adopted: Join: 1 competitor\)/);
 });
 
 test('copying the agenda to a new meeting: the round starts fresh and its adoption item is left out', async () => {
