@@ -182,3 +182,15 @@ test('Chief Expert and Deputy: from the countries taking part, never the same', 
   assert.equal(s.officialNames.dce, 'Rosa Cruz');
   assert.equal((await central('POST', url, { action: 'reopen-jc' })).status, 409, 'recorded');
 });
+
+test('resetting the meeting removes the officials it recorded on the skills', async () => {
+  const m0 = (await state(central)).meetings.find((m) => m.id === mid);
+  assert.match(m0.records.effects, /officials recorded on \d+ skill/);
+  assert.equal((await central('PUT', `/api/meetings/${mid}`, { status: 'closed' })).status, 200);
+  assert.equal((await central('POST', `/api/meetings/${mid}/reset`, {})).status, 409, 'needs the title');
+  const r = await central('POST', `/api/meetings/${mid}/reset`, { confirm: m0.title });
+  assert.equal(r.status, 200);
+  const s = await state(central);
+  assert.ok(!s.skills.some((x) => x.officials), 'no officials left on any skill');
+  assert.equal(s.meetings.find((m) => m.id === mid).records.effects, '');
+});

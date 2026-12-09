@@ -260,9 +260,12 @@ test('copying the agenda to a new meeting: the round starts fresh and its adopti
   assert.equal((await central('DELETE', `/api/meetings/${r.data.id}`)).status, 200);
 });
 
-test('resetting a meeting with a confirmed round: answers, adoption item and late changes go; entries stay', async () => {
-  const entriesBefore = (await state(central)).entries.length;
-  const m0 = await meeting(central);
+test('resetting a meeting with a confirmed round: answers, adoption item and late changes go, and what it wrote to the registry is taken back', async () => {
+  const s0 = await state(central), m0 = await meeting(central);
+  const made = s0.entries.filter((e) => e.source && e.source.meeting === mid);
+  assert.ok(made.length > 0, 'the round created entries');
+  assert.ok(s0.skills.some((x) => ['Official', 'TBD'].includes(x.status)), 'the round set skill statuses');
+  assert.match(m0.records.effects, /entr/);
   assert.equal((await central('PUT', `/api/meetings/${mid}`, { status: 'closed' })).status, 200);
   const r = await central('POST', `/api/meetings/${mid}/reset`, { confirm: m0.title });
   assert.equal(r.status, 200); assert.ok(r.data.removed >= 1);
@@ -271,5 +274,11 @@ test('resetting a meeting with a confirmed round: answers, adoption item and lat
   assert.ok(!round.confirmed); assert.deepEqual(round.late, []); assert.ok(!round.adoptionId);
   assert.ok(Object.values(round.rounds).every((x) => x.status === 'pending' && !Object.keys(x.answers).length));
   assert.ok(!m.agenda.some((a) => a.adoptionOf));
-  assert.equal((await state(central)).entries.length, entriesBefore, 'entries stay in the registry');
+  const s1 = await state(central);
+  assert.equal(s1.entries.length, s0.entries.length - made.length, 'the entries the meeting created are deleted');
+  assert.ok(!s1.entries.some((e) => e.source && e.source.meeting === mid));
+  assert.ok(!s1.entries.some((e) => /Late change at/.test(e.notes || '')), 'entries withdrawn by a late change are put back');
+  assert.ok(!s1.skills.some((x) => ['Official', 'TBD'].includes(x.status)), 'skill statuses go back to what they were');
+  assert.equal(m.records.effects, '', 'nothing left in the registry');
+  assert.match(r.data.undone, /entr/);
 });
