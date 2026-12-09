@@ -1646,7 +1646,7 @@
     const lateNote = it.lateApplied ? ` · <span class="lt-key">outlined</span> = changed by a late change (${it.lateApplied} applied)` : "";
     const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet${lateNote}</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}${lateNote}</span>`;
     const top = `<div class="panel"><div class="panel-head"><div><h2>Summary</h2>${legend}</div>
-      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a>${action}</div></div>${steps}${rGroupChips(group, true)}`;
+      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a>${it.reset && (it.reset.records || it.reset.effects) ? `<button class="btn small danger" data-act="m-item-reset" data-id="${esc(it.id)}">${icon("undo")} Reset round</button>` : ""}${action}</div></div>${steps}${rGroupChips(group, true)}`;
     if (group !== "table") return `${top}${rSummary(rResults(it), group)}</div>`;
     return `${top}<div class="rulebar"><b>General rule:</b> an Official Skill has ${esc(ruleText(it.rule || ruleNow()))}. Skills below it are <b>TBD</b>.${it.rule ? " (Rule as put to the members.)" : ""}</div>
       <div class="tablebox"><table class="mx"><thead><tr><th>Skill</th>${COUNTRIES.map(([c, n]) => `<th title="${esc(n)}">${c}</th>`).join("")}<th>Competitors</th><th>General rule</th><th>Demand</th></tr></thead><tbody>${rows}</tbody>
@@ -1803,7 +1803,8 @@
     const missing = COUNTRIES.filter(([c]) => !(inf.td || {})[c]);
     const head = `<div class="panel"><div class="panel-head"><div><h2>${esc(a.title)}</h2><div class="muted">Item ${a.no} · ${a.queue.length} Official Skill${a.queue.length === 1 ? "" : "s"} · TBD skills get their officials once they become Official</div></div>
       <div class="factions">${mItemPill(a)}${!open && !locked ? `<button class="btn green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Start this item</button>` : ""}
-        ${open ? `<button class="btn" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} Pause</button>` : ""}</div></div>${oSteps(a)}</div>`;
+        ${open ? `<button class="btn" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} Pause</button>` : ""}
+        ${a.reset && (a.reset.records || a.reset.effects) ? `<button class="btn danger" data-act="m-item-reset" data-id="${esc(a.id)}">${icon("undo")} Reset</button>` : ""}</div></div>${oSteps(a)}</div>`;
     if (!a.queue.length) return head + `<div class="panel"><div class="note warn">There are no Official Skills yet. Confirm the registration round first, or set skill statuses.</div>
       <div class="factions"><button class="btn" data-act="m-off-act" data-id="refresh">Rebuild the list of skills</button></div></div>`;
     // step 1: Jury Chairpersons
@@ -2124,6 +2125,22 @@
     else if (a === "m-new") mMeetingForm(null, id);
     else if (a === "m-copy") mCopyForm(m);
     else if (a === "m-edit") mMeetingForm(m);
+    else if (a === "m-item-reset") {
+      const it = m.agenda.find((x) => x.id === id); if (!it) return;
+      const round = isRound(it), r = it.reset || {}, csv = `/api/export/meeting-${mid}.csv`, must = !!(r.records || r.effects);
+      const html = round
+        ? `<p>The round goes back to the start, with a new list of skills from today's settings. The rest of the meeting (attendance, other items, votes and decisions) is kept.</p>
+          <ul style="margin:0 0 8px 18px;padding:0"><li>every country's answers and the late changes are cleared</li><li>the adoption item is removed, with its votes</li><li>the Provisional entries the round created are deleted (with any names or files added to them since), entries it withdrew or moved are put back, and skill statuses (Official, TBD) go back to what they were before</li></ul>`
+        : `<p>The skill officials go back to the start, with a new list of Official Skills. The rest of the meeting is kept.</p>
+          <ul style="margin:0 0 8px 18px;padding:0"><li>the Jury Chairperson draws, the Chief Expert and Deputy choices are cleared</li><li>the adoption item is removed, with its votes</li><li>the Jury Chairperson, Chief Expert and Deputy recorded on the skills are removed</li></ul>`;
+      const ok = await ask({ title: `Reset “${it.title}”?`, danger: true, ok: round ? "Reset round" : "Reset skill officials",
+        html: `${html}${r.records ? `<p><b>Cleared:</b> ${esc(r.records)}.</p>` : ""}${r.effects ? `<p><b>Taken back from the registry:</b> ${esc(r.effects)}.</p>` : ""}
+          <p>This cannot be undone. The change log keeps a note.</p><p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>`,
+        ...(must ? { input: { label: `Type the item title to confirm: ${it.title}`, required: "Type the item title.", match: it.title.trim(), mismatch: "The title does not match." } } : {}) });
+      if (!ok) return;
+      const res = await api("POST", `${iurl(it.id)}/reset`, must ? { confirm: ok } : {}, "");
+      if (res) { toast(`${round ? "Round" : "Skill officials"} reset${res.undone ? `; taken back: ${res.undone}` : ""}`); render(true); }
+    }
     else if (a === "m-reset") {
       if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before resetting it. Closing ends any open vote and the roll call.", ok: "Close meeting" })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }
       const rec = m.records || {}, csv = `/api/export/meeting-${mid}.csv`, nAd = m.agenda.filter((x) => x.adoptionOf).length;
