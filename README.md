@@ -13,6 +13,14 @@ A web registry for the Central, Host and Country Secretariats:
 
 The rules are enforced by the server, not just the page: a country can only read and change its own entries, delegation and files; hosts only their own skills; registration windows and delegation places are checked on every save.
 
+## Using the registry
+
+- **Home** is the first page after sign-in. **What to do now** lists what this account still has to do, each with a button, above the registration stage timeline (with days left).
+- **Navigation:** Home, Skills, Entries, Delegation, Host desk, Meetings and Central. On phones these are in a bottom bar (five places; the rest under *More*). Central and the Host desk have sub-pages, and the address keeps the sub-page, the console tab and the catalogue filters (`#central/accounts`, `#skills?host=PH`).
+- **Account menu** (initials, top right): Change password, Larger text, Sign out, and for the Central Secretariat *Act for a country*, shown by an amber banner with **Stop** while it is on.
+- **Phones:** the catalogue is a list of cards by sector, and tables show each row as a card. A **?** next to a term explains it.
+- **Forms:** errors appear next to the field. Settings, Delegation settings and Sectors show an *Unsaved changes* bar. Some actions offer **Undo** for 8 seconds (mark absent, remove a delegate, disable an account, change a decision).
+
 ## Meetings
 
 The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee Meeting" is created on first start, with an empty agenda).
@@ -21,9 +29,9 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 
 1. Add agenda items: title, proposal text, choice set (Approve / Abstain / Disapprove, Accept / Abstain / Do not accept, or "for information, no vote") and the remarks rule (optional, required when abstaining or voting against, or off).
 2. Start the meeting and open the roll call. Each country confirms attendance from its own account; Central can also mark a country present or absent. Quorum is a simple majority of member countries.
-3. Open one item at a time (opening an item closes any other open item). Votes and remarks appear live; close voting and record the decision (Approved, Not approved, Deferred, Noted).
+3. The **Now** bar at the top of the console shows the item in hand and one **Next step** button (start the meeting, open the roll call, open or close voting, record the decision, call the next skill, and so on). Keyboard: **N** next step, **O** open or close voting, **1–6** console tabs, **P** projector, **?** help. Open one item at a time (opening an item closes any other open item). Votes and remarks appear live; close voting and record the decision (Approved, Not approved, Deferred, Noted).
 4. **Country screen** settings decide what countries see: the full agenda or only the current item, results (never, after voting closes, or live), the per-country breakdown, the "x of y have voted" count, and whether a vote can be changed until voting closes. A preview shows exactly what a chosen country sees.
-5. **Projector view** for the room, and **CSV** export of attendance, votes and remarks (the minutes). The projector shows each country's **flag** and the **name and position of its representative**, on the roll call and on every vote. Set them under Attendance → *Representative & flag* (the flag is uploaded once and used for every meeting: SVG, PNG, JPG or WEBP up to 1 MB; without one, the country code is shown). Countries can also give the representative's name and position when they check in.
+5. **Projector view** for the room (the Now bar's *Projector shows* picks the open item, the roll call, the registration summary or the skill officials), and **CSV** export of attendance, votes and remarks (the minutes). The projector shows each country's **flag** and the **name and position of its representative**, on the roll call and on every vote. Set them under Attendance → *Representative & flag* (the flag is uploaded once and used for every meeting: SVG, PNG, JPG or WEBP up to 1 MB; without one, the country code is shown). Countries can also give the representative's name and position when they check in.
 
 **Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or answer in the registration round. When no agenda item is open, the screen goes to **standby**: a clock, "Please stand by", the next agenda item (if the agenda is shown to countries) and the last result folded away below. It wakes up by itself when the Chair opens the next item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
 
@@ -174,7 +182,7 @@ docker compose exec app npm run reset-admin -- you@example.org
 
 ## Accounts and roles
 
-- **Central Secretariat**: sees the Central tab, can act for any country ("Acting for"), sets registration periods, roles and places, skill status (Official, Demo Skill), approves accounts and resets passwords.
+- **Central Secretariat**: sees the Central tab, can act for any country (*Act for a country* in the account menu), sets registration periods, roles and places, skill status (Official, Demo Skill), approves accounts and resets passwords.
 - **Country Secretariat**: one or more accounts per country. Manages its country's entries and delegation. If the country is a host, it also gets the Host desk.
 - New accounts created by the Central Secretariat get a one-time password and must set their own at first sign-in. Self-registered accounts wait for approval.
 - There is no email sending: password resets are done by the Central Secretariat from the Accounts panel.

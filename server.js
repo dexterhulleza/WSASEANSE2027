@@ -655,6 +655,7 @@ const MEETING_DEFAULTS = {
   showBreakdown: false,  // country-by-country votes and remarks, once a result is shown
   showProgress: true,    // "7 of 9 have voted" while voting is open
   allowChange: true,     // a country may change its vote until voting closes
+  projector: 'auto',     // what the projector shows: 'auto' (the open item) | 'summary' | 'officials' | 'roll'
 };
 const memberCodes = () => Object.keys(COUNTRIES);
 
@@ -765,6 +766,7 @@ function meetingFields(body, m) {
     const st = { ...m.settings };
     for (const k of ['showAgenda', 'showBreakdown', 'showProgress', 'allowChange']) if (k in body.settings) st[k] = !!body.settings[k];
     if (['closed', 'decided', 'hidden'].includes(body.settings.results)) st.results = body.settings.results;
+    if (['auto', 'summary', 'officials', 'roll'].includes(body.settings.projector)) st.projector = body.settings.projector;
     out.settings = st;
   }
   return out;
