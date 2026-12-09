@@ -171,6 +171,9 @@
   function busyTyping() { const a = document.activeElement; return !!(a && a.matches("input, select, textarea") && (a.closest("#main form") || a.closest("#modal"))); }
   function scheduleRefresh() { if (busyTyping() || !$("#modal").hidden) { S.deferred = true; return; } S.deferred = false; refresh(); }
   function resolveNames() {}
+  const flagOf = (c) => ((S.settings && S.settings.flags) || {})[c];
+  const flagSrc = (c) => { const f = flagOf(c); return f ? `/api/flags/${c}?v=${encodeURIComponent(f.id)}` : ""; };
+  const flagImg = (c, cls = "") => (flagOf(c) ? `<img class="flag ${cls}" src="${flagSrc(c)}" alt="Flag of ${esc(countryName(c))}">` : `<span class="cc ${cls === "lg" ? "lg" : ""}">${esc(c)}</span>`);
   const logoSrc = () => { const b = (S.settings && S.settings.branding) || {}; return `/api/branding/logo${b.logoId ? `?v=${encodeURIComponent(b.logoId)}` : S.logoBust ? `?v=${S.logoBust}` : ""}`; };
   function syncLogo() { const img = $("#brand-logo"); const src = logoSrc(); if (img && img.getAttribute("src") !== src) img.setAttribute("src", src); }
 
@@ -801,6 +804,7 @@
       <p class="muted">Confirm that ${esc(countryName(m.me))} is present. Only countries marked present can vote.</p>
       <form class="f" data-form="m-checkin" data-id="${esc(m.id)}">
         <label class="fl">Name of representative attending<input type="text" name="delegate" id="m-delegate" required maxlength="100" autocomplete="name" value="${esc(me.delegate || (S.me && S.me.name) || "")}"></label>
+        <label class="fl">Position <small>optional, e.g. Official Delegate</small><input type="text" name="position" id="m-position" maxlength="80" value="${esc(me.position || "")}"></label>
         <button class="btn primary lg block" type="submit">✓ We are present</button></form></section>`;
   }
   const mCardNotPresent = (a) => `<section class="focus">${mHead("Voting is open", a, true)}<div class="note warn">Your country is not marked present, so you cannot vote on this item. Ask the Central Secretariat to mark you present.</div></section>`;
@@ -880,11 +884,11 @@
   }
   function mAttendance(m) {
     const cards = COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
-      return `<div class="ccard ${at.present ? "present" : ""}"><span class="cc lg">${c}</span><div style="flex:1;min-width:0"><b>${esc(n)}</b>
+      return `<div class="ccard ${at.present ? "present" : ""}">${flagImg(c, "lg")}<div style="flex:1;min-width:0"><b>${esc(n)}</b>
         <div style="font-size:13px;margin-top:2px"><span class="dot ${at.present ? "on" : ""}"></span> ${at.present ? `Present · ${mTime(at.at)}` : "Not checked in"}</div>
-        ${at.delegate ? `<div class="muted" style="font-size:12px;margin-top:2px">${esc(at.delegate)}${at.markedBy === "central" ? " · marked by Central" : ""}</div>` : ""}
+        ${at.delegate ? `<div style="font-size:13px;margin-top:4px"><b>${esc(at.delegate)}</b>${at.position ? `<span class="muted"> · ${esc(at.position)}</span>` : ""}</div>${at.markedBy === "central" ? `<div class="muted" style="font-size:12px">marked by Central</div>` : ""}` : ""}
         <div class="filters" style="margin-top:10px;gap:6px">${at.present ? `<button class="btn small" data-act="m-mark" data-id="${c}" data-present="0">Mark absent</button>` : `<button class="btn small green" data-act="m-mark" data-id="${c}" data-present="1">Mark present</button>`}
-        <button class="btn small" data-act="m-delegate" data-id="${c}">Name</button></div></div></div>`; }).join("");
+        <button class="btn small" data-act="m-delegate" data-id="${c}">Representative &amp; flag</button></div></div></div>`; }).join("");
     return `<div class="panel"><div class="filters">
       <label class="switch"><input type="checkbox" data-change="m-attendance" ${m.attendanceOpen ? "checked" : ""} ${m.status !== "live" ? "disabled" : ""}><i></i>${m.attendanceOpen ? "Roll call open: countries can check in" : "Roll call closed"}</label>
       <span class="spacer"></span><span class="pill ${m.quorumMet ? "good" : "warn"}">${m.quorumMet ? "Quorum met" : `Quorum needs ${m.quorum}`}</span>
@@ -971,10 +975,11 @@
       <span class="spacer"></span><div style="text-align:right"><div style="font-size:34px;font-weight:800">${m.present}/${m.total}</div><div class="sub" style="font-size:15px">present · quorum ${m.quorumMet ? "met" : "not met"}</div></div>
       <a class="exit" href="#meetings" style="margin-left:14px;text-decoration:none">Exit</a></div>`;
     if (!a) return `<div class="projector">${head}<div><div class="sub">Roll call</div><h1>${m.attendanceOpen ? "Delegations, please confirm your attendance" : "Waiting for the next agenda item"}</h1></div>
-      <div class="vgrid">${COUNTRIES.map(([c]) => `<div class="vg ${(m.attendance[c] || {}).present ? "done" : "absent"}"><span>${c}</span><span style="font-size:13px">${(m.attendance[c] || {}).present ? "Present" : "—"}</span></div>`).join("")}</div></div>`;
+      <div class="rgrid">${COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
+        return `<div class="rg ${at.present ? "present" : "absent"}">${flagImg(c, "pj")}<div class="pw"><b>${esc(n)}</b>${at.delegate ? `<span class="rep">${esc(at.delegate)}</span>` : ""}${at.position ? `<span class="pos">${esc(at.position)}</span>` : ""}<span class="st">${at.present ? "✓ Present" : "Not checked in"}</span></div></div>`; }).join("")}</div></div>`;
     const closed = a.status === "closed";
     const grid = COUNTRIES.map(([c, n]) => { const v = a.votes[c], at = m.attendance[c] || {};
-      return `<div class="vg ${!at.present && !v ? "absent" : v ? (closed ? v.choice : "done") : ""}" title="${esc(n)}"><span>${c}</span><span>${v ? (closed ? M_ICON[v.choice] : "✓") : at.present ? "…" : "—"}</span></div>`; }).join("");
+      return `<div class="vg ${!at.present && !v ? "absent" : v ? (closed ? v.choice : "done") : ""}" title="${esc(n)}">${flagImg(c, "sm")}<span class="pw"><b>${c}</b>${at.delegate ? `<small>${esc(at.delegate)}</small>` : ""}</span><span class="ic">${v ? (closed ? M_ICON[v.choice] : "✓") : at.present ? "…" : "—"}</span></div>`; }).join("");
     const boxes = closed ? `<div class="big">${M_ORDER.map((k) => `<div class="box ${k}"><div class="n">${a.tally[k]}</div><div class="l">${esc(a.options[k])}</div></div>`).join("")}</div>${a.decision ? `<div style="font-size:30px;font-weight:800">Decision: ${M_DECISION[a.decision]}</div>` : ""}`
       : `<div class="big"><div class="box" style="grid-column:span 3"><div class="n">${a.voted}<span style="font-size:40px;opacity:.6"> / ${m.present}</span></div><div class="l">votes received. Results are shown when voting closes.</div></div></div>`;
     return `<div class="projector">${head}<div><div class="sub">Agenda item ${a.no} · ${closed ? "Voting closed" : `<span style="color:#4ade80">● Voting open</span>`}</div><h1>${esc(a.title)}</h1></div>${boxes}<div class="vgrid">${grid}</div></div>`;
@@ -1033,7 +1038,14 @@
     }
     else if (a === "m-mark") await api("POST", `/api/meetings/${mid}/attendance/${id}`, { present: t.dataset.present === "1" });
     else if (a === "m-delegate") { const at = m.attendance[id] || {};
-      formSheet(`Representative for ${countryName(id)}`, m.title, `<form class="f" data-form="m-delegate" data-id="${esc(m.id)}" data-item="${id}"><label class="fl">Name<input type="text" name="delegate" maxlength="100" value="${esc(at.delegate || "")}"></label><p class="err" id="form-err" hidden></p><div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`); }
+      formSheet(`${countryName(id)}: representative and flag`, `${m.title} · shown on the projector`, `<form class="f" data-form="m-delegate" data-id="${esc(m.id)}" data-item="${id}">
+        <label class="fl">Name of representative<input type="text" name="delegate" maxlength="100" value="${esc(at.delegate || "")}"></label>
+        <label class="fl">Position <small>optional, e.g. Official Delegate</small><input type="text" name="position" maxlength="80" value="${esc(at.position || "")}"></label>
+        <div class="fl">Flag <small>used for every meeting</small>
+          <div class="flagrow">${flagOf(id) ? `<img class="flag xl" src="${flagSrc(id)}" alt="Current flag"><button type="button" class="btn small danger" data-act="m-flag-del" data-id="${id}">Remove flag</button>` : `<span class="cc lg">${esc(id)}</span><span class="muted" style="font-size:13px">No flag yet. The country code is shown instead.</span>`}</div>
+          <input type="file" name="flag" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" aria-label="Upload flag"><small class="muted" style="display:block;margin-top:4px">SVG, PNG, JPG or WEBP, up to 1 MB. A 3:2 image without a border looks best.</small></div>
+        <p class="err" id="form-err" hidden></p><div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`); }
+    else if (a === "m-flag-del") { if (!confirmOnce("Confirm remove")) return; if (await api("DELETE", `/api/flags/${id}`, undefined, "Flag removed")) { closeModal(); render(true); } }
     else if (a === "m-reset-att") { if (!confirm("Mark every country absent?")) return; await api("POST", `/api/meetings/${mid}/attendance-reset`, {}, "Attendance reset"); }
     else if (a === "m-item-new") mItemForm(m, null);
     else if (a === "m-item-edit") mItemForm(m, m.agenda.find((x) => x.id === id));
@@ -1050,7 +1062,7 @@
   async function meetingSubmit(form, kind, fd) {
     const v = (k) => String(fd.get(k) || "").trim();
     const mid = encodeURIComponent(form.dataset.id || ""), item = form.dataset.item;
-    if (kind === "m-checkin") return api("POST", `/api/meetings/${mid}/checkin`, { delegate: v("delegate") }, "Attendance confirmed");
+    if (kind === "m-checkin") return api("POST", `/api/meetings/${mid}/checkin`, { delegate: v("delegate"), position: v("position") }, "Attendance confirmed");
     if (kind === "m-vote") {
       const d = M.drafts[item]; if (!d || !d.choice) return;
       const m = liveMeeting(), it = m && m.agenda.find((x) => x.id === item);
@@ -1067,7 +1079,13 @@
       return;
     }
     if (kind === "m-delegate") { const m = S.meetings.find((x) => x.id === form.dataset.id), at = (m && m.attendance[item]) || {};
-      if (await api("POST", `/api/meetings/${mid}/attendance/${item}`, { present: !!at.present, delegate: v("delegate") }, "Saved")) { closeModal(); render(true); } return; }
+      const file = form.querySelector('input[name="flag"]').files[0];
+      if (file) {
+        const type = file.type || ({ svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" })[(file.name.split(".").pop() || "").toLowerCase()] || "";
+        if (file.size > 1024 * 1024) return formErr("The flag is over 1 MB.");
+        if (!(await api("POST", `/api/flags/${item}`, file, "", { raw: true, type, noRefresh: true }))) return;
+      }
+      if (await api("POST", `/api/meetings/${mid}/attendance/${item}`, { present: !!at.present, delegate: v("delegate"), position: v("position") }, "Saved")) { closeModal(); render(true); } return; }
     if (kind === "m-item") {
       const body = { title: v("title"), description: v("description"), remarksRule: v("remarksRule") };
       if (fd.has("choiceSet")) body.choiceSet = v("choiceSet");
