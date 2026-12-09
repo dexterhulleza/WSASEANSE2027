@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skills Registry — User Manual</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  :root { --navy: #0b2a6f; --blue: #1450c8; --ink: #1b2333; --muted: #5b6577; --line: #dfe4ee; --soft: #f3f6fb; --good: #127a3a; --warn: #9a5b00; }
+  * { box-sizing: border-box; }
+  body { font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  h1, h2, h3, h4 { color: var(--navy); line-height: 1.25; }
+  h2 { font-size: 20pt; margin: 0 0 4mm; padding-top: 2mm; break-before: page; }
+  h2 .no { display: inline-block; min-width: 11mm; color: var(--blue); }
+  h3 { font-size: 13.5pt; margin: 7mm 0 2mm; break-after: avoid; }
+  h4 { font-size: 11pt; margin: 5mm 0 1.5mm; break-after: avoid; }
+  p { margin: 0 0 2.5mm; }
+  ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+  li { margin-bottom: 1mm; }
+  ol.steps { counter-reset: s; list-style: none; padding-left: 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding-left: 9mm; margin-bottom: 2mm; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 6mm; height: 6mm; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; font-size: 9pt; text-align: center; line-height: 6mm; }
+  b.ui { background: var(--soft); border: 1px solid var(--line); border-radius: 3px; padding: 0 1.2mm; font-weight: 600; white-space: nowrap; }
+  figure { margin: 3mm 0 5mm; break-inside: avoid; text-align: center; }
+  figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 2mm; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  figure.desk img { width: 100%; max-height: 118mm; object-fit: cover; object-position: top; }
+  figure.tall img { max-height: 175mm; }
+  figure.phone img { width: 52mm; }
+  figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
+  .row { display: flex; gap: 6mm; justify-content: center; align-items: flex-start; break-inside: avoid; }
+  .row figure { flex: 0 0 auto; margin-top: 0; }
+  .box { border-radius: 2mm; padding: 3mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; border-left: 1.5mm solid var(--blue); background: #eef3fd; }
+  .box.tip { border-color: var(--good); background: #ecf7f0; }
+  .box.warn { border-color: #d48b00; background: #fff6e5; }
+  .box > b:first-child { display: block; margin-bottom: 1mm; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 1.8mm 2.5mm; text-align: left; vertical-align: top; }
+  th { background: var(--soft); color: var(--navy); }
+  .who { display: inline-block; font-size: 8pt; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; border-radius: 10px; padding: .5mm 2.5mm; margin-right: 1mm; vertical-align: middle; }
+  .who.c { background: #e7eefc; color: var(--blue); } .who.h { background: #e9f6ee; color: var(--good); } .who.x { background: #fff0d9; color: var(--warn); }
+  /* cover */
+  .cover { height: 258mm; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(160deg, #0b2a6f, #1450c8); color: #fff; border-radius: 4mm; padding: 22mm 18mm; }
+  .cover h1 { color: #fff; font-size: 34pt; margin: 0 0 4mm; }
+  .cover .kicker { color: #ffd36b; font-weight: 700; letter-spacing: .08em; font-size: 10pt; text-transform: uppercase; }
+  .cover p { font-size: 13pt; opacity: .92; max-width: 140mm; }
+  .cover .meta { font-size: 10pt; opacity: .85; }
+  /* contents */
+  .toc { break-before: page; }
+  .toc h2 { break-before: avoid; }
+  .toc ol { list-style: none; padding: 0; columns: 1; }
+  .toc li { margin: 0 0 1.4mm; }
+  .toc .part { font-weight: 700; color: var(--navy); margin-top: 4mm; }
+  .toc a { color: var(--ink); text-decoration: none; }
+  .toc .sub { padding-left: 8mm; color: var(--muted); font-size: 9.5pt; }
+  .part-title { break-before: page; height: 240mm; display: flex; flex-direction: column; justify-content: center; }
+  .part-title .pk { color: var(--blue); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .part-title h1 { font-size: 30pt; margin: 2mm 0 4mm; }
+  .part-title p { font-size: 12pt; color: var(--muted); max-width: 150mm; }
+  .part-title + h2 { break-before: page; }
+  dl.gloss dt { font-weight: 700; color: var(--navy); margin-top: 2mm; }
+  dl.gloss dd { margin: 0 0 1mm 0; }
+  .q { font-weight: 700; color: var(--navy); margin-top: 3mm; break-after: avoid; }
+  @media screen { body { max-width: 210mm; margin: 0 auto; padding: 10mm; background: #fff; } h2 { margin-top: 14mm; } .part-title { height: auto; padding: 16mm 0; } .cover { height: auto; min-height: 200mm; } }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div>
+    <div class="kicker">WorldSkills ASEAN Special Edition 2027</div>
+    <h1>Skills Registry<br>User Manual</h1>
+    <p>A step-by-step guide, in plain language, for the Central Secretariat, the Host Countries and the Country Secretariats: registering skills, entries and delegations, and running Organizing Committee meetings.</p>
+  </div>
+  <div class="meta">Edition 1 · December 2026<br>The pictures in this manual use sample data. Names, numbers and dates on your screen will differ.</div>
+</section>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li class="part">Part A · Getting started</li>
+    <li><a href="#s1">1. What the Skills Registry is</a></li>
+    <li><a href="#s2">2. Signing in for the first time</a></li>
+    <li><a href="#s3">3. Finding your way around</a></li>
+    <li class="part">Part B · For Country Secretariats</li>
+    <li><a href="#s4">4. Looking at the skills</a></li>
+    <li><a href="#s5">5. Registering your entries</a></li>
+    <li><a href="#s6">6. Registering your delegation</a></li>
+    <li class="part">Part C · For Host Countries</li>
+    <li><a href="#s7">7. The Host desk</a></li>
+    <li class="part">Part D · For the Central Secretariat</li>
+    <li><a href="#s8">8. The Central tab</a></li>
+    <li><a href="#s9">9. Accounts and passwords</a></li>
+    <li><a href="#s10">10. Acting for a country</a></li>
+    <li class="part">Part E · Organizing Committee meetings</li>
+    <li><a href="#s11">11. How a meeting works</a></li>
+    <li><a href="#s12">12. Preparing a meeting (Central)</a></li>
+    <li><a href="#s13">13. Running the meeting (Chair)</a></li>
+    <li><a href="#s14">14. Taking part and voting (countries)</a></li>
+    <li><a href="#s15">15. The Provisional registration round</a></li>
+    <li><a href="#s16">16. Late changes after the round</a></li>
+    <li><a href="#s17">17. Skill officials</a></li>
+    <li><a href="#s18">18. After the meeting: minutes, next meeting, reset, delete</a></li>
+    <li class="part">Part F · Help</li>
+    <li><a href="#s19">19. Questions and answers</a></li>
+    <li><a href="#s20">20. Words used in the registry</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ PART A -->
+<section class="part-title"><div class="pk">Part A</div><h1>Getting started</h1><p>What the registry does, how to sign in, and how to move around. Everyone should read this part.</p></section>
+
+<h2 id="s1"><span class="no">1</span>What the Skills Registry is</h2>
+<p>The Skills Registry is a website where everyone preparing WorldSkills ASEAN Special Edition 2027 keeps the same, up-to-date information in one place:</p>
+<ul>
+  <li><b>Skills</b>: the competitions each host country offers (for example <i>Welding</i> in Thailand), with dates, venue and number of places.</li>
+  <li><b>Entries</b>: which countries send competitors to which skills.</li>
+  <li><b>Delegations</b>: the people each country sends (Official Delegate, Technical Delegate, Team Leaders and others).</li>
+  <li><b>Meetings</b>: Organizing Committee meetings, with attendance, voting, decisions and the live registration round.</li>
+</ul>
+<p>You only see and change what your role allows. The website checks every change, so you cannot break anything by pressing the wrong button.</p>
+
+<h3>Who does what</h3>
+<table>
+  <tr><th style="width:28%">Role</th><th>What they do in the registry</th></tr>
+  <tr><td><span class="who x">Central</span><br>Central Secretariat</td><td>Sets the dates and rules, creates accounts, assigns skill sectors, decides skill status (Official, TBD, Demo Skill), runs the meetings as Chair, and can act for any country.</td></tr>
+  <tr><td><span class="who h">Host</span><br>Host Country Secretariat (Singapore, Thailand, Philippines)</td><td>Everything a country does, plus the <b>Host desk</b>: manages its own skills, host information and documents, and records a decision on each entry it receives.</td></tr>
+  <tr><td><span class="who c">Country</span><br>Country Secretariat (every member country)</td><td>Registers its country's entries and delegation, attends meetings, votes and answers in the registration round.</td></tr>
+</table>
+<p>Throughout this manual, a coloured label shows who each section is for: <span class="who c">Country</span> <span class="who h">Host</span> <span class="who x">Central</span>.</p>
+
+<div class="box tip"><b>You can use a phone, tablet or computer.</b> The registry works in any modern web browser (Chrome, Edge, Safari, Firefox). On a phone the menu moves to the bottom of the screen. For running a meeting as Chair, use a laptop or tablet.</div>
+
+<h2 id="s2"><span class="no">2</span>Signing in for the first time</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span> <span class="who x">Central</span></p>
+<p>The Central Secretariat creates your account and gives you a <b>temporary password</b>. There is no email from the system: the password reaches you privately from the Central Secretariat.</p>
+<ol class="steps">
+  <li>Open the registry address in your web browser.</li>
+  <li>Type your <b>email</b> and the <b>temporary password</b>, then press <b class="ui">Sign in</b>.</li>
+  <li>The registry asks you to choose your own password straight away. Type the temporary password once, then your new password twice (at least 10 characters), and press <b class="ui">Change password</b>.</li>
+</ol>
+<figure class="desk"><img src="img/01-signin.jpg" alt=""><figcaption>The sign-in page.</figcaption></figure>
+<figure class="desk"><img src="img/02-first-password.jpg" alt=""><figcaption>At your first sign-in you set your own password.</figcaption></figure>
+<div class="box"><b>No account yet?</b> Press <b class="ui">Request an account</b> on the sign-in page, fill in your name, email, country and a password. The Central Secretariat approves your request; until then you can sign in but not change anything.</div>
+<div class="box warn"><b>Forgot your password?</b> Ask the Central Secretariat. They give you a new temporary password, and you choose your own again at the next sign-in.</div>
+
+<h2 id="s3"><span class="no">3</span>Finding your way around</h2>
+<h3>The Home page</h3>
+<p>After you sign in you land on <b>Home</b>. The box <b>What to do now</b> lists what your account still has to do, each with a button that takes you straight there. Below it, <b>Registration stages</b> shows which stage is open and how many days are left.</p>
+<figure class="desk"><img src="img/04-home-country.jpg" alt=""><figcaption>Home for a Country Secretariat (here the Philippines, which is also a host).</figcaption></figure>
+
+<h3>The menu</h3>
+<p>The menu under the blue bar takes you to each part of the registry. You only see the parts you can use:</p>
+<table>
+  <tr><th style="width:24%">Menu</th><th>What you find there</th></tr>
+  <tr><td>Home</td><td>Your to-do list, the registration stages and key figures.</td></tr>
+  <tr><td>Skills</td><td>Every skill offered by the host countries.</td></tr>
+  <tr><td>Entries</td><td>Your country's entries (competitors or teams per skill).</td></tr>
+  <tr><td>Delegation</td><td>The people your country sends.</td></tr>
+  <tr><td>Host desk</td><td>Host countries only: your skills, the entries you receive and your host information.</td></tr>
+  <tr><td>Meetings</td><td>Organizing Committee meetings. A green dot means a meeting is in session now.</td></tr>
+  <tr><td>Central</td><td>Central Secretariat only: settings, accounts, sectors, demand, decisions and the activity log.</td></tr>
+</table>
+
+<h3>On a phone</h3>
+<p>On a phone, the menu is a bar at the bottom of the screen. If there are more than five places, the rest are under <b class="ui">More</b>.</p>
+<div class="row">
+  <figure class="phone"><img src="img/05-phone-home.jpg" alt=""><figcaption>Home on a phone.</figcaption></figure>
+  <figure class="phone"><img src="img/09-phone-skills.jpg" alt=""><figcaption>The skills list on a phone.</figcaption></figure>
+</div>
+
+<h3>Your account menu</h3>
+<p>Your initials, at the top right, open the account menu:</p>
+<ul>
+  <li><b>Change password</b>: choose a new password at any time.</li>
+  <li><b>Larger text</b>: makes all text bigger, easier to read.</li>
+  <li><b>Sign out</b>: always sign out on a shared computer.</li>
+  <li><b>Act for a country</b> (Central Secretariat only): see <a href="#s10">section 10</a>.</li>
+</ul>
+<figure class="desk"><img src="img/06-account-menu.jpg" alt=""><figcaption>The account menu (here for the Central Secretariat).</figcaption></figure>
+<div class="box tip"><b>Little helpers on every page</b>
+<ul style="margin:0"><li>A <b>?</b> next to a word explains it.</li><li><b>How this works</b>, under a page title, opens a short explanation of that page.</li><li>Some actions show <b>Undo</b> for 8 seconds after you do them (for example removing a delegate).</li><li>If you leave a form with changes not saved, a bar reminds you to <b>Save</b> or <b>Discard</b>.</li></ul></div>
+
+<!-- ============================================================ PART B -->
+<section class="part-title"><div class="pk">Part B</div><h1>For Country Secretariats</h1><p>Look at the skills, register your entries and your delegation. Host countries do all of this too.</p></section>
+
+<h2 id="s4"><span class="no">4</span>Looking at the skills</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span> <span class="who x">Central</span></p>
+<p>Open <b>Skills</b> in the menu. You see every skill, grouped and with its host, competition dates (C1 to C3), the minimum and maximum number of entries, how many entries it has so far and its status.</p>
+<ol class="steps">
+  <li>Use the <b>search box</b> to find a skill or city, and the drop-down lists to show only one host or only active skills.</li>
+  <li>Click a skill to open its <b>details</b>: venue, dates, places, documents from the host, and how full it is.</li>
+</ol>
+<figure class="desk"><img src="img/07-skills.jpg" alt=""><figcaption>The skills catalogue.</figcaption></figure>
+<figure class="desk"><img src="img/08-skill-detail.jpg" alt=""><figcaption>The details of one skill.</figcaption></figure>
+<h3>What the skill status means</h3>
+<table>
+  <tr><th style="width:24%">Status</th><th>Meaning</th></tr>
+  <tr><td>Proposed</td><td>Offered by the host, not yet confirmed.</td></tr>
+  <tr><td>Official</td><td>Enough countries and competitors take part (by default at least 5 competitors from at least 3 countries). The skill will run.</td></tr>
+  <tr><td>TBD</td><td>"To be decided": not enough participants yet. More entries are needed, or it becomes a Demo Skill or is withdrawn.</td></tr>
+  <tr><td>Demo Skill</td><td>Runs as a demonstration only.</td></tr>
+  <tr><td>Withdrawn</td><td>Will not run.</td></tr>
+</table>
+
+<h2 id="s5"><span class="no">5</span>Registering your entries</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span></p>
+<p>An <b>entry</b> is one competitor (individual skill) or one team (team skill) that your country sends to a skill.</p>
+<h3>The three registration stages</h3>
+<p>You can add or change entries only while a stage is open. The dates are set by the Central Secretariat and shown on Home and on the Entries page.</p>
+<table>
+  <tr><th style="width:22%">Stage</th><th>What you do</th></tr>
+  <tr><td>1 · Interest</td><td>Say which skills you are interested in. Names are not needed.</td></tr>
+  <tr><td>2 · Provisional</td><td>Confirm your likely entries, once the hosts have shared venues, dates and requirements. Most of this is done live in an Organizing Committee meeting (see <a href="#s15">section 15</a>).</td></tr>
+  <tr><td>3 · Definitive</td><td>Final entries. <b>Competitor names and the expert name are required.</b></td></tr>
+</table>
+<h3>Add an entry</h3>
+<ol class="steps">
+  <li>Open <b>Entries</b> and press <b class="ui">Add entry</b>.</li>
+  <li>Choose the <b>skill</b>. The form shows which stage the entry will be in.</li>
+  <li>Type the <b>competitor name(s)</b> (for a team, separate names with commas) and the <b>expert name</b> if you know them. They are required only at the Definitive stage.</li>
+  <li>Press <b class="ui">Add entry</b>.</li>
+</ol>
+<figure class="desk"><img src="img/81-add-entry.jpg" alt=""><figcaption>Adding an entry.</figcaption></figure>
+<figure class="desk"><img src="img/80-entries.jpg" alt=""><figcaption>Your entries. Entries created in a meeting show "TBC" until you add the names.</figcaption></figure>
+<h3>Change or withdraw an entry</h3>
+<ul>
+  <li><b class="ui">Edit</b>: add or correct names and notes.</li>
+  <li><b class="ui">Files</b>: attach documents to the entry (PDF, images, CSV or text).</li>
+  <li><b class="ui">Withdraw</b>: you no longer send this competitor. The host sees the entry as withdrawn.</li>
+</ul>
+<p>The <b>Decision</b> column shows what the host decided: <i>Pending</i> (not decided yet), <i>Accepted</i>, <i>Reserve</i> (on the waiting list) or <i>Withdrawn</i>.</p>
+<div class="row"><figure class="phone"><img src="img/82-phone-entries.jpg" alt=""><figcaption>Entries on a phone.</figcaption></figure></div>
+
+<h2 id="s6"><span class="no">6</span>Registering your delegation</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span></p>
+<p>Open <b>Delegation</b>. Each role has a number of places (for example 1 Official Delegate, 1 Technical Delegate, 2 Technical Delegate Assistants, up to 10 Team Leaders). The boxes at the top show how many places you have filled.</p>
+<ol class="steps">
+  <li>Press the <b class="ui">Add …</b> button of the role, for example <b class="ui">Add Team Leader</b>.</li>
+  <li>Type the <b>full name</b>. Position, email, phone and notes are optional.</li>
+  <li>Press <b class="ui">Add</b>. To change someone later, press <b class="ui">Edit</b>; to remove them, <b class="ui">Remove</b> (you can Undo for 8 seconds).</li>
+</ol>
+<figure class="desk tall"><img src="img/10-delegation.jpg" alt=""><figcaption>The delegation page. "All places filled" means the role is full.</figcaption></figure>
+<figure class="desk"><img src="img/11-add-delegate.jpg" alt=""><figcaption>Adding a person.</figcaption></figure>
+<div class="box"><b>Why the Technical Delegate matters.</b> Your Technical Delegate's name is shown as the Jury Chairperson of any skill your country is drawn to chair (see <a href="#s17">section 17</a>). Until you register one, those skills show "name to follow".</div>
+
+<!-- ============================================================ PART C -->
+<section class="part-title"><div class="pk">Part C</div><h1>For Host Countries</h1><p>Singapore, Thailand and the Philippines manage their skills and decide on the entries they receive.</p></section>
+
+<h2 id="s7"><span class="no">7</span>The Host desk</h2>
+<p><span class="who h">Host</span> <span class="who x">Central</span></p>
+<p>The Host desk has three pages: <b>My skills</b>, <b>Entry decisions</b> and <b>Host information</b>.</p>
+<h3>My skills</h3>
+<p>A list of your skills with dates, workstations, places and status.</p>
+<ol class="steps">
+  <li>Press <b class="ui">Add skill</b> to offer a new one, or <b class="ui">Edit</b> on a skill to change it.</li>
+  <li>Fill in the name, type (Individual or Team; for a team, the team size), city and venue, competition dates C1 and C3, workstations, minimum and maximum entries, and the readiness of infrastructure and consumables.</li>
+  <li>Press <b class="ui">Save</b>. Dates must fall inside the competition window set by the Central Secretariat.</li>
+</ol>
+<figure class="desk"><img src="img/12-host-skills.jpg" alt=""><figcaption>My skills.</figcaption></figure>
+<figure class="desk"><img src="img/13-edit-skill.jpg" alt=""><figcaption>Editing a skill.</figcaption></figure>
+<div class="box warn"><b>Status.</b> A host can set its own skill to <i>Proposed</i> or <i>Withdrawn</i>. Only the Central Secretariat sets <i>Official</i> or <i>Demo Skill</i>. A withdrawn skill that nobody has entered can be deleted.</div>
+<h3>Entry decisions</h3>
+<p>Every entry other countries make in your skills appears here. For each one, choose a decision in the <b>Decision</b> list: <i>Accepted</i>, <i>Reserve</i> (waiting list), <i>Withdrawn</i>, or leave it <i>Pending</i>. The change saves at once and can be undone for 8 seconds.</p>
+<figure class="desk"><img src="img/83-host-decisions.jpg" alt=""><figcaption>Entry decisions.</figcaption></figure>
+<h3>Host information</h3>
+<p>Press <b class="ui">Edit</b> to give the host contact person, email, phone, cities and an announcement for all countries. Press <b class="ui">Upload</b> to share documents (PDF, images, CSV or text), such as venue plans or infrastructure lists.</p>
+<figure class="desk"><img src="img/14-host-info.jpg" alt=""><figcaption>Host information and documents.</figcaption></figure>
+
+<!-- ============================================================ PART D -->
+<section class="part-title"><div class="pk">Part D</div><h1>For the Central Secretariat</h1><p>Settings, accounts, sectors, demand, decisions, the activity log, and acting for a country.</p></section>
+
+<h2 id="s8"><span class="no">8</span>The Central tab</h2>
+<p><span class="who x">Central</span></p>
+<p>The Central tab has six pages, shown as tabs under its title. A number next to a tab means something is waiting.</p>
+<h3>Overview</h3>
+<p><b>Needs attention</b> lists what to look at (account requests, countries without a Technical Delegate, skills without a sector, TBD skills, entries without a decision), each with a button. Below are the key figures and the export buttons (CSV files for spreadsheets).</p>
+<figure class="desk"><img src="img/20-central-overview.jpg" alt=""><figcaption>Central overview.</figcaption></figure>
+<h3>Settings</h3>
+<ul>
+  <li><b>Competition window</b>: the first and last day any competition can take place.</li>
+  <li><b>Registration periods</b>: opening and closing dates of the Interest, Provisional and Definitive stages. Countries can only add or change entries while a stage is open.</li>
+  <li><b>Minimum participation</b>: the general rule for an Official Skill (by default at least 5 competitors from at least 3 countries), and whether a team counts as its members or as one.</li>
+  <li><b>Host countries</b>: tick the countries that host skills.</li>
+  <li><b>Delegation registration</b>: the dates, the roles and the number of places per country.</li>
+  <li><b>Event logo</b>: shown at the top of every page and on the sign-in page.</li>
+</ul>
+<p>Press <b class="ui">Save settings</b> (or <b class="ui">Save delegation settings</b>) when done.</p>
+<figure class="desk tall"><img src="img/20-central-settings.jpg" alt=""><figcaption>Settings.</figcaption></figure>
+<h3>Sectors</h3>
+<p>Each skill belongs to one of six sectors. The registration round calls the skills sector by sector. Choose a sector for each skill, or press <b class="ui">Fill in the usual sector</b> to get suggestions, check them, then press <b class="ui">Save sectors</b>.</p>
+<figure class="desk"><img src="img/20-central-sectors.jpg" alt=""><figcaption>Skill sectors.</figcaption></figure>
+<h3>Demand &amp; decisions</h3>
+<p>For every skill: entries and countries against the minimum and maximum, whether it meets the general rule, and its status. Below, every entry with a <b>Decision</b> list, so the Central Secretariat can decide in place of a host.</p>
+<figure class="desk"><img src="img/84-central-demand.jpg" alt=""><figcaption>Demand vs capacity.</figcaption></figure>
+<h3>Log</h3>
+<p>Every change made in the registry: when, who, for which country, and what. Use it to check what happened.</p>
+<figure class="desk"><img src="img/20-central-log.jpg" alt=""><figcaption>The activity log.</figcaption></figure>
+
+<h2 id="s9"><span class="no">9</span>Accounts and passwords</h2>
+<p><span class="who x">Central</span></p>
+<p>Open <b>Central → Accounts</b>.</p>
+<h3>Approve or decline a request</h3>
+<p>People who used <b>Request an account</b> appear under <b>Account requests</b>. Press <b class="ui">Approve</b> or <b class="ui">Decline</b>.</p>
+<h3>Create an account</h3>
+<ol class="steps">
+  <li>Under <b>Create an account</b>, type the full name and email.</li>
+  <li>Choose the <b>role</b>: <i>Central Secretariat</i>, or the country's Secretariat (for example <i>Viet Nam Secretariat</i>). A country can have several accounts.</li>
+  <li>Press <b class="ui">Create account</b>. A <b>temporary password</b> appears once. Press <b class="ui">Copy</b> and give it to the person privately (not by public chat).</li>
+</ol>
+<figure class="desk"><img src="img/21-new-account-password.jpg" alt=""><figcaption>The temporary password is shown only once.</figcaption></figure>
+<figure class="desk"><img src="img/20-central-accounts.jpg" alt=""><figcaption>Account requests, new accounts and the list of all accounts.</figcaption></figure>
+<h3>Reset a password, disable or delete an account</h3>
+<p>In the list of accounts, each person has buttons to <b>reset the password</b> (a new temporary password is shown), <b>disable</b> the account (the person can no longer sign in; can be undone) or <b>delete</b> it.</p>
+<div class="box warn"><b>Keep Central accounts few.</b> A Central account can see and change everything. Give it only to people who need it.</div>
+
+<h2 id="s10"><span class="no">10</span>Acting for a country</h2>
+<p><span class="who x">Central</span></p>
+<p>Sometimes a country asks the Central Secretariat to make a change for it. Instead of signing in with the country's account:</p>
+<ol class="steps">
+  <li>Open the account menu (your initials, top right).</li>
+  <li>Under <b>Act for a country</b>, choose the country.</li>
+  <li>An <b>amber bar</b> appears: "Acting for …". Entries and delegation changes are now made on behalf of that country, and the log records that you made them.</li>
+  <li>Press <b class="ui">Stop</b> on the amber bar when done.</li>
+</ol>
+<figure class="desk"><img src="img/22-acting-banner.jpg" alt=""><figcaption>Acting for Cambodia.</figcaption></figure>
+<div class="box"><b>Votes are never cast for a country.</b> Acting for a country does not let the Central Secretariat vote on its behalf in a meeting.</div>
+
+<!-- ============================================================ PART E -->
+<section class="part-title"><div class="pk">Part E</div><h1>Organizing Committee meetings</h1><p>Roll call, voting with the voting cards, the live Provisional registration round, late changes, skill officials and the minutes.</p></section>
+
+<h2 id="s11"><span class="no">11</span>How a meeting works</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span> <span class="who x">Central</span></p>
+<p>A meeting in the registry follows the real meeting in the room:</p>
+<ol class="steps">
+  <li><b>Before:</b> the Central Secretariat creates the meeting and its agenda.</li>
+  <li><b>Start:</b> the Chair starts the meeting and opens the <b>roll call</b>. Each country confirms it is present from its own account.</li>
+  <li><b>Agenda items:</b> the Chair opens one item at a time. For a voting item, each present country votes with a voting card on its screen. The Chair closes voting and records the decision.</li>
+  <li><b>Registration round:</b> the Chair calls each skill; each country answers whether it joins and with how many competitors. The members then adopt the results, and the Provisional entries are created.</li>
+  <li><b>Skill officials:</b> the Jury Chairpersons are drawn, the Chief Experts and Deputies are agreed, and the members adopt the list.</li>
+  <li><b>End:</b> the Chair closes the meeting. The minutes can be downloaded as a CSV file.</li>
+</ol>
+<div class="box tip"><b>Screens update by themselves.</b> Everyone's screen follows the meeting live. You never need to reload the page: when the Chair opens the next item, your screen changes, and your device can alert you.</div>
+<table>
+  <tr><th style="width:30%">Word</th><th>Meaning</th></tr>
+  <tr><td>Quorum</td><td>The number of member countries that must be present for decisions: more than half (6 of 11).</td></tr>
+  <tr><td>Now bar</td><td>The Chair's bar at the top of the meeting, with the item in hand and one <b>Next step</b> button.</td></tr>
+  <tr><td>Projector view</td><td>A full-screen page for the big screen in the room.</td></tr>
+  <tr><td>Standby</td><td>What a country's screen shows when nothing needs its action.</td></tr>
+</table>
+
+<h2 id="s12"><span class="no">12</span>Preparing a meeting</h2>
+<p><span class="who x">Central</span></p>
+<h3>Create the meeting</h3>
+<p>Open <b>Meetings</b>. The first meeting is already there. For another meeting, press <b class="ui">New meeting</b> (see <a href="#s18">section 18</a> to copy the agenda of an earlier meeting). In the meeting's <b>⋯</b> menu, <b>Edit details</b> sets the title, date and venue.</p>
+<h3>Add the agenda</h3>
+<ol class="steps">
+  <li>Open the <b>Agenda &amp; voting</b> tab and press <b class="ui">Add agenda item</b>.</li>
+  <li>Type the <b>title</b> and the <b>proposal</b> text that countries will read before they vote.</li>
+  <li>Choose the <b>choices</b>: <i>Approve / Abstain / Disapprove</i>, <i>Accept / Abstain / Do not accept</i>, or <i>For information (no vote)</i>. You can rename the buttons.</li>
+  <li>Choose the <b>remarks</b> rule: optional, required when a country abstains or votes against, or off.</li>
+  <li>Press <b class="ui">Save</b>. Use the arrows to change the order, the pencil to edit, the bin to delete.</li>
+</ol>
+<figure class="desk"><img src="img/31-add-item.jpg" alt=""><figcaption>Adding an agenda item.</figcaption></figure>
+<p>Two special items have their own buttons: <b class="ui">Add registration round</b> (<a href="#s15">section 15</a>) and <b class="ui">Add skill officials</b> (<a href="#s17">section 17</a>).</p>
+<figure class="desk tall"><img src="img/32-agenda.jpg" alt=""><figcaption>A ready agenda, before the meeting starts.</figcaption></figure>
+<h3>Choose what countries see</h3>
+<p>The <b>Country screen</b> tab decides what countries see on their own screens: the full agenda or only the item in hand, the voting progress ("7 of 9 have voted"), whether they can change their vote until voting closes, the country-by-country votes, and when they see a result. A <b>live preview</b> shows exactly what a chosen country sees. You can also send a short <b>notice</b> to all countries (for example "Coffee break until 10:30").</p>
+<figure class="desk"><img src="img/42-country-screen.jpg" alt=""><figcaption>Country screen settings with the live preview.</figcaption></figure>
+
+<h2 id="s13"><span class="no">13</span>Running the meeting (Chair)</h2>
+<p><span class="who x">Central</span></p>
+<h3>Start and take the roll call</h3>
+<ol class="steps">
+  <li>Press <b class="ui">Start meeting</b> in the Now bar. Only one meeting can be in session at a time.</li>
+  <li>Press the Now bar's next step to <b>open the roll call</b>. Countries confirm attendance on their screens. You can also press <b class="ui">Mark present</b> or <b class="ui">Mark absent</b> for a country.</li>
+  <li>Watch the <b>Quorum</b> box: it turns to <b>Met</b> when enough countries are present.</li>
+  <li>Close the roll call when everyone is in.</li>
+</ol>
+<figure class="desk tall"><img src="img/34-attendance.jpg" alt=""><figcaption>The roll call: who is present, with their representative and flag.</figcaption></figure>
+<div class="box tip"><b>Flags and representatives.</b> Under each country, <b>Representative &amp; flag</b> sets the name and position of the person in the room and uploads the country's flag once (used for every meeting). The projector shows both.</div>
+<h3>Vote on an item</h3>
+<ol class="steps">
+  <li>Press <b class="ui">Open voting on item 1</b> in the Now bar (or <b class="ui">Open voting</b> on the item). Countries see the item and the voting cards.</li>
+  <li>Votes and remarks appear live under the item.</li>
+  <li>Press <b class="ui">Close voting</b>. Then record the Committee's decision: <i>Approved</i>, <i>Not approved</i>, <i>Deferred</i> or <i>Noted</i>.</li>
+  <li>The Now bar moves on to the next item.</li>
+</ol>
+<figure class="desk"><img src="img/38-console-voting.jpg" alt=""><figcaption>Voting in progress: the count, each country's vote and remarks.</figcaption></figure>
+<div class="box tip"><b>Keyboard shortcuts for the Chair.</b> <b>N</b> next step, <b>O</b> open or close voting, <b>1–6</b> console tabs, <b>P</b> projector, <b>?</b> help.</div>
+<h3>The projector view</h3>
+<p>Press <b class="ui">Projector</b> and drag the new window to the room's big screen. It shows the open item with the votes received, the roll call, the registration summary or the skill officials. <b>Projector shows</b>, next to the Now bar, chooses which.</p>
+<figure class="desk"><img src="img/39-projector-vote.jpg" alt=""><figcaption>The projector during a vote. Results appear when voting closes.</figcaption></figure>
+<h3>Results</h3>
+<p>The <b>Results</b> tab lists every item with its votes and decision. Press <b class="ui">Export CSV</b> for the minutes, or <b class="ui">Print</b>.</p>
+<figure class="desk"><img src="img/40-results.jpg" alt=""><figcaption>Voting results.</figcaption></figure>
+
+<h2 id="s14"><span class="no">14</span>Taking part and voting (countries)</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span></p>
+<p>Open <b>Meetings</b> on your phone, tablet or computer. Your screen shows <b>one thing at a time</b>: what you need to do now.</p>
+<h3>Confirm your attendance</h3>
+<ol class="steps">
+  <li>When the roll call opens, your screen shows <b>Confirm your attendance</b>.</li>
+  <li>Check the <b>name of the representative</b> attending and type the position (optional).</li>
+  <li>Press <b class="ui">✓ We are present</b>. Only countries marked present can vote.</li>
+</ol>
+<h3>Vote with the voting cards</h3>
+<p>When the Chair opens voting, you see the item, the proposal and the three voting cards, the same as those raised in the room:</p>
+<table>
+  <tr><th style="width:22%">Card</th><th>Meaning</th></tr>
+  <tr><td><b style="color:#0d8a3a">Green</b></td><td>Approve (yes, affirmative)</td></tr>
+  <tr><td><b style="color:#b08a00">Yellow</b></td><td>Abstain</td></tr>
+  <tr><td><b style="color:#c0262d">Red</b></td><td>Disapprove (no, negative)</td></tr>
+</table>
+<ol class="steps">
+  <li>Tap a card. It is lifted and the others fade.</li>
+  <li>Add a remark if you wish (some items require a reason when you abstain or vote against).</li>
+  <li>Press <b class="ui">Submit vote</b>. Your recorded vote is shown with its card.</li>
+  <li>Until voting closes, you can press <b class="ui">Change our vote</b> (unless the Chair has switched this off).</li>
+</ol>
+<div class="row">
+  <figure class="phone"><img src="img/33-phone-checkin.jpg" alt=""><figcaption>Confirm attendance.</figcaption></figure>
+  <figure class="phone"><img src="img/36-phone-vote-chosen.jpg" alt=""><figcaption>The green card is chosen.</figcaption></figure>
+  <figure class="phone"><img src="img/37-phone-voted.jpg" alt=""><figcaption>The vote is recorded.</figcaption></figure>
+</div>
+<div class="box"><b>One vote per country.</b> If your country has several accounts, any of them can vote or change the vote; the last one counts.</div>
+<h3>Standby</h3>
+<p>When no item is open, your screen shows <b>Please stand by</b> with a clock, the next agenda item and the last result. It wakes up by itself when the Chair opens the next item.</p>
+<div class="row"><figure class="phone"><img src="img/41-phone-standby.jpg" alt=""><figcaption>Standby.</figcaption></figure></div>
+
+<h2 id="s15"><span class="no">15</span>The Provisional registration round</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span> <span class="who x">Central</span></p>
+<p>The Provisional registration is done <b>live in the meeting</b>. The Chair calls each skill, sector by sector and A to Z, and every present country answers: does it join, and with how many competitors?</p>
+<h3>Before the meeting (Central)</h3>
+<ol class="steps">
+  <li>Check that every skill has a sector (<b>Central → Sectors</b>).</li>
+  <li>In <b>Agenda &amp; voting</b>, press <b class="ui">Add registration round</b>. It lists every active skill of a host country.</li>
+</ol>
+<h3>Calling the skills (Chair)</h3>
+<ol class="steps">
+  <li>Open the <b>Registration round</b> tab and call the first skill (the Now bar's next step).</li>
+  <li>The skill appears on every country's screen and on the projector. Tiles show each country's answer as it arrives, and the counts show countries joining and competitors against the skill's minimum and maximum.</li>
+  <li>Press <b class="ui">Close and call next</b>. If some present countries have not answered, you are asked to confirm.</li>
+  <li>You can click any skill in the list on the left to call it again. The ✎ on a country's tile records the answer for a present country (marked "recorded by Central").</li>
+</ol>
+<figure class="desk tall"><img src="img/50-round-console.jpg" alt=""><figcaption>The Chair's console during the round.</figcaption></figure>
+<figure class="desk"><img src="img/52-projector-round.jpg" alt=""><figcaption>The projector during the round.</figcaption></figure>
+<h3>Answering (countries)</h3>
+<ol class="steps">
+  <li>Your screen shows the skill called, its host, type, places and workstations.</li>
+  <li>Tap <b class="ui">Join</b> or <b class="ui">Not joining</b>.</li>
+  <li>For an individual skill, choose <b>1 or 2 competitors</b>. A team skill is always 1 team.</li>
+  <li>Press the submit button. You can change your answer until the Chair moves to the next skill.</li>
+</ol>
+<div class="row">
+  <figure class="phone"><img src="img/51-phone-answer.jpg" alt="" style="max-height:120mm;object-fit:cover;object-position:top"><figcaption>Answering for a skill.</figcaption></figure>
+  <figure class="phone"><img src="img/51b-phone-answered.jpg" alt=""><figcaption>The answer is recorded.</figcaption></figure>
+</div>
+<h3>The summary</h3>
+<p>When every skill has been called, the console and the projector show the <b>summary</b>: Official Skills, TBD skills, countries joining and competitors, and every skill with the countries joining. Switch between <b>By skill</b> and <b>By country</b>. The general rule (for example at least 5 competitors from 3 countries) decides which skills are <b>Official</b> and which are <b>TBD</b>.</p>
+<figure class="desk"><img src="img/55-projector-summary.jpg" alt=""><figcaption>The summary on the projector.</figcaption></figure>
+<figure class="desk tall"><img src="img/53-round-summary.jpg" alt=""><figcaption>The summary table in the console: 1 or 2 = competitors, 1T = one team, – = not joining.</figcaption></figure>
+<h3>Adoption by the members</h3>
+<ol class="steps">
+  <li>The Chair presses <b class="ui">Put the results to the members</b>. A new agenda item, <i>Adoption of the Provisional registration results</i>, is added with the choices Adopt / Abstain / Do not adopt.</li>
+  <li>The Chair opens voting on it. Every ballot shows the full summary. Countries vote with their cards.</li>
+  <li>The Chair closes voting and records the decision <b>Approved</b>.</li>
+</ol>
+<div class="row"><figure class="phone"><img src="img/56-phone-adoption.jpg" alt="" style="max-height:150mm;object-fit:cover;object-position:top"><figcaption>The adoption ballot on a phone.</figcaption></figure></div>
+<h3>Create the entries</h3>
+<p>Once the results are adopted, the Chair presses <b class="ui">Create the Provisional entries</b> and confirms. All the entries are created at once (one per competitor, or one per team), with the stage Provisional and the decision Pending, and each skill becomes <b>Official</b> or <b>TBD</b>. The round is then locked.</p>
+<figure class="desk"><img src="img/57-create-entries.jpg" alt=""><figcaption>Confirming the creation of the entries.</figcaption></figure>
+<figure class="desk tall"><img src="img/58-round-confirmed.jpg" alt=""><figcaption>The round is confirmed.</figcaption></figure>
+<div class="box"><b>Countries absent from the meeting</b> register afterwards in the Entries tab while the Provisional stage is open.</div>
+
+<h2 id="s16"><span class="no">16</span>Late changes after the round</h2>
+<p><span class="who c">Country</span> <span class="who h">Host</span> <span class="who x">Central</span></p>
+<p>After the entries are created, a country can still change its mind about a skill in the meeting: join it, change the number of competitors, or withdraw. <b>There is no members' vote: the Chair's decision is final.</b></p>
+<h3>Ask for a late change (country)</h3>
+<ol class="steps">
+  <li>In <b>Meetings</b>, press <b class="ui">Ask for a late change</b>.</li>
+  <li>Choose the skill (the list shows your current answer), then the new answer: <i>Not joining</i>, <i>Join with 1</i> or <i>Join with 2</i>.</li>
+  <li>Give a reason if you wish, and press <b class="ui">Send to the Chair</b>. You can withdraw the request until the Chair decides, and your screen shows the outcome.</li>
+</ol>
+<div class="row"><figure class="phone"><img src="img/60-phone-late-request.jpg" alt=""><figcaption>Asking for a late change.</figcaption></figure></div>
+<h3>Decide (Chair)</h3>
+<ol class="steps">
+  <li>The Now bar shows <b>Review late change requests</b>. In the <b>Registration round</b> tab, the <b>Late changes</b> panel lists each request with its effect on the skill: competitors and countries before and after, and whether the skill stays Official or becomes TBD.</li>
+  <li>Press <b class="ui">Agree and apply</b> and confirm. The change applies at once: new Provisional entries are created, or the country's extra entries are withdrawn, and the skill's status is updated.</li>
+  <li>Or press <b class="ui">Decline</b>. A declined request can be reopened.</li>
+</ol>
+<figure class="desk"><img src="img/61-late-review.jpg" alt=""><figcaption>Late change requests waiting for the Chair.</figcaption></figure>
+<figure class="desk"><img src="img/62-late-agree-dialog.jpg" alt=""><figcaption>Agreeing a request.</figcaption></figure>
+<p>A change asked from the floor can be entered by the Chair with <b class="ui">Record a change for a country</b>; it applies at once.</p>
+<p><b>Every table follows the changes.</b> The summary, the projector and the countries' screens show the round as it stands now. An answer changed by a late change has a <b>dashed outline</b>; point at it to see the adopted answer.</p>
+<figure class="desk tall"><img src="img/63-late-applied.jpg" alt=""><figcaption>The summary after two late changes (outlined answers).</figcaption></figure>
+
+<h2 id="s17"><span class="no">17</span>Skill officials</h2>
+<p><span class="who x">Central</span> <span class="who c">Country</span></p>
+<p>For each Official Skill, the meeting assigns a <b>Jury Chairperson</b>, a <b>Chief Expert</b> and a <b>Deputy Chief Expert</b>. Add the item with <b class="ui">Add skill officials</b> in Agenda &amp; voting, then open it.</p>
+<h3>Step 1 · Draw the Jury Chairpersons</h3>
+<ol class="steps">
+  <li>Press <b class="ui">Draw the Jury Chairpersons</b>. The system draws <b>one country per skill</b>, among all member countries, so that every country chairs the same number of juries (give or take one).</li>
+  <li>With the <b>neutral chair</b> rule on, a skill is not chaired by a country taking part in it or hosting it, wherever the equal shares allow.</li>
+  <li>The country's <b>Technical Delegate</b> chairs the jury. If the country has not registered one yet, the jury shows "name to follow" until it does.</li>
+  <li>The meeting can change any chair with the drop-down list. Each draw has a code anyone can use to check it (<b class="ui">Check the draw</b>). Drawing again needs a reason.</li>
+</ol>
+<figure class="desk tall"><img src="img/71-officials-drawn.jpg" alt=""><figcaption>The Jury Chairpersons after the draw, with the number of juries per country on the right.</figcaption></figure>
+<h3>Step 2 · Confirm them</h3>
+<p>Press <b class="ui">Confirm the Jury Chairpersons</b> when the meeting agrees.</p>
+<h3>Step 3 · Chief Expert and Deputy, skill by skill</h3>
+<ol class="steps">
+  <li>Click a skill on the left. Its participating countries are shown to the room.</li>
+  <li>Press <b class="ui">Chief Expert</b> under one country and <b class="ui">Deputy</b> under another, as agreed in the room. They must be different countries.</li>
+  <li>Press <b class="ui">Agreed · next skill</b>.</li>
+</ol>
+<figure class="desk"><img src="img/72-officials-ce.jpg" alt=""><figcaption>Choosing the Chief Expert (Lao PDR) and the Deputy (Philippines).</figcaption></figure>
+<figure class="desk"><img src="img/73-projector-officials.jpg" alt=""><figcaption>The Jury Chairpersons on the projector.</figcaption></figure>
+<h3>Step 4 · Adoption and Step 5 · Record</h3>
+<ol class="steps">
+  <li>Press <b class="ui">Put to the members for adoption</b>. The members vote on the whole list (Adopt / Abstain / Do not adopt).</li>
+  <li>After the decision <b>Approved</b>, press <b class="ui">Record the appointments</b>. The officials are saved on each skill and appear in the skill's details.</li>
+</ol>
+<figure class="desk"><img src="img/85-skill-officials.jpg" alt=""><figcaption>A skill's details with its Jury Chairperson, Chief Expert and Deputy.</figcaption></figure>
+
+<h2 id="s18"><span class="no">18</span>After the meeting</h2>
+<p><span class="who x">Central</span></p>
+<p>Close the meeting with <b class="ui">Close meeting</b> in the Now bar. The meeting's <b>⋯</b> menu then offers:</p>
+<figure class="desk"><img src="img/90-meeting-menu.jpg" alt=""><figcaption>The meeting menu.</figcaption></figure>
+<table>
+  <tr><th style="width:30%">Menu item</th><th>What it does</th></tr>
+  <tr><td>Reopen meeting</td><td>Puts the meeting back in session, for example to correct attendance or a vote.</td></tr>
+  <tr><td>Edit details</td><td>Title, date and venue.</td></tr>
+  <tr><td>New meeting with this agenda</td><td>Starts the next meeting with a copy of this agenda.</td></tr>
+  <tr><td>Projector view</td><td>Opens the projector page.</td></tr>
+  <tr><td>Export CSV</td><td>Downloads the minutes: attendance, votes, remarks, decisions, the registration round and late changes. Opens in Excel or Google Sheets.</td></tr>
+  <tr><td>Reset meeting data</td><td>Clears everything recorded; only the agenda remains (see below).</td></tr>
+  <tr><td>Delete meeting</td><td>Removes the meeting.</td></tr>
+</table>
+<h3>The next meeting</h3>
+<ol class="steps">
+  <li>Press <b class="ui">New meeting</b> (or <b>New meeting with this agenda</b>). The form suggests the next title, for example <i>2nd Organizing Committee Meeting</i>, and the same venue.</li>
+  <li>Under <b>Agenda</b>, choose the meeting to copy from, or start empty. Tick the items to copy (<b class="ui">All</b> / <b class="ui">None</b>).</li>
+  <li>Optionally tick <b>Also copy the country screen and projector settings</b>, and press <b class="ui">Create meeting</b>.</li>
+</ol>
+<p>Copied items start fresh: no votes, no decision. A registration round or skill officials item gets a new list of skills from today's settings. To add items to a meeting that already exists, use <b class="ui">Copy from a meeting</b> in Agenda &amp; voting.</p>
+<figure class="desk"><img src="img/91-new-meeting-copy.jpg" alt=""><figcaption>A new meeting with the agenda copied from the previous one.</figcaption></figure>
+<h3>Reset meeting data</h3>
+<p>Use this after a rehearsal, or to start a meeting again. <b>Only the agenda remains.</b></p>
+<ul>
+  <li><b>Cleared in the meeting:</b> attendance and representatives, votes, remarks, decisions, the notice, registration answers, late changes, and the skill officials draw and choices. Adoption items are removed (they are added again from the round or officials item).</li>
+  <li><b>Taken back from the registry:</b> the Provisional entries the meeting created are deleted (with any names or files added since), entries it withdrew are put back, skill statuses go back to what they were before the meeting, and the officials it recorded are removed from the skills.</li>
+  <li>The meeting must be closed first. If it has a record, download the minutes (CSV) first, then type the meeting's title to confirm.</li>
+</ul>
+<figure class="desk"><img src="img/92-reset-dialog.jpg" alt=""><figcaption>The reset dialog lists everything that will be cleared and taken back.</figcaption></figure>
+<h3>Delete a meeting</h3>
+<p>The meeting and its own record (agenda, attendance, votes, decisions) are removed. Entries, skill statuses and officials it created <b>stay in the registry</b>. A meeting with a record asks you to type its title, and offers the minutes first.</p>
+<figure class="desk"><img src="img/93-delete-dialog.jpg" alt=""><figcaption>Deleting a meeting.</figcaption></figure>
+<div class="box warn"><b>Reset and delete cannot be undone.</b> Always download the minutes (CSV) first. The change log keeps a note of every reset and deletion.</div>
+
+<!-- ============================================================ PART F -->
+<section class="part-title"><div class="pk">Part F</div><h1>Help</h1><p>Common questions, and the words used in the registry.</p></section>
+
+<h2 id="s19"><span class="no">19</span>Questions and answers</h2>
+<p class="q">I cannot sign in.</p>
+<p>Check your email address and password (capital letters count). After 10 wrong tries the registry waits 15 minutes. If you forgot your password, ask the Central Secretariat for a new temporary one.</p>
+<p class="q">The Add entry button is missing or greyed out.</p>
+<p>No registration stage is open now. Look at <b>Registration stages</b> on Home to see when the next stage opens.</p>
+<p class="q">It says all places are filled for a role.</p>
+<p>Your delegation already has the maximum number of people for that role. Remove someone first, or ask the Central Secretariat whether the number of places can change.</p>
+<p class="q">I cannot vote: "Your country is not marked present".</p>
+<p>Confirm your attendance while the roll call is open, or ask the Chair to mark your country present.</p>
+<p class="q">My meeting screen does not change.</p>
+<p>The bar at the top says <b>Connected · live</b> when your screen follows the meeting. If it says otherwise, check your internet connection; the screen reconnects by itself. Reloading the page also helps.</p>
+<p class="q">I voted by mistake.</p>
+<p>Press <b class="ui">Change our vote</b> before the Chair closes voting. If the Chair has switched off changing votes, ask the Chair.</p>
+<p class="q">Our country was absent from the registration round.</p>
+<p>Register your entries in the Entries tab while the Provisional stage is open.</p>
+<p class="q">A skill shows "TBD". What happens now?</p>
+<p>It does not yet meet the minimum participation rule. More entries, a decision to run it as a Demo Skill, or withdrawal; the Central Secretariat decides with the host.</p>
+<p class="q">The Jury Chairperson shows "name to follow".</p>
+<p>That country has not registered its Technical Delegate yet. Register one in the Delegation tab and the name appears everywhere at once.</p>
+<p class="q">How do I make the text bigger?</p>
+<p>Open the account menu (your initials) and choose <b>Larger text</b>. Your browser's zoom (Ctrl and + on a computer) also works.</p>
+<p class="q">Who can see my data?</p>
+<p>Your entries and delegation are visible to your own country, to the host of the skill concerned (for entries) and to the Central Secretariat. The registry holds personal details of competitors, some under 18: share them only as needed.</p>
+
+<h2 id="s20"><span class="no">20</span>Words used in the registry</h2>
+<dl class="gloss">
+  <dt>Adoption</dt><dd>The members' vote that accepts the results of the registration round or the list of skill officials.</dd>
+  <dt>C1 – C3</dt><dd>The competition days of a skill: from the first (C1) to the third (C3) competition day.</dd>
+  <dt>Central Secretariat</dt><dd>The team that coordinates the event, sets the rules and chairs the meetings.</dd>
+  <dt>Chief Expert / Deputy Chief Expert</dt><dd>The experts who lead the judging of a skill; chosen from the countries taking part in it, never the same country.</dd>
+  <dt>Decision (entry)</dt><dd>The host's answer to an entry: Pending, Accepted, Reserve or Withdrawn.</dd>
+  <dt>Decision (meeting)</dt><dd>The Committee's outcome on an agenda item: Approved, Not approved, Deferred or Noted.</dd>
+  <dt>Demo Skill</dt><dd>A skill run as a demonstration only.</dd>
+  <dt>Entry</dt><dd>One competitor (individual skill) or one team (team skill) sent by a country to a skill.</dd>
+  <dt>General rule (minimum participation)</dt><dd>What a skill needs to be Official; by default at least 5 competitors from at least 3 countries.</dd>
+  <dt>Jury Chairperson</dt><dd>The person who chairs the jury of a skill: the Technical Delegate of the country drawn for it.</dd>
+  <dt>Late change</dt><dd>A change to a country's answer after the registration round, decided by the Chair.</dd>
+  <dt>Now bar</dt><dd>The Chair's bar at the top of a meeting with the one next step to take.</dd>
+  <dt>Official Skill</dt><dd>A skill that meets the general rule and will run.</dd>
+  <dt>Projector view</dt><dd>The full-screen page for the room's big screen.</dd>
+  <dt>Quorum</dt><dd>The number of member countries that must be present for decisions (more than half).</dd>
+  <dt>Registration round</dt><dd>The live calling of skills in a meeting where countries say which skills they join.</dd>
+  <dt>Sector</dt><dd>One of six groups of skills (for example Information and Communication Technology). The round calls skills sector by sector.</dd>
+  <dt>Stage</dt><dd>A registration period: Interest, Provisional or Definitive.</dd>
+  <dt>TBD</dt><dd>"To be decided": a skill that does not meet the general rule yet.</dd>
+  <dt>Technical Delegate</dt><dd>The country's technical representative; chairs a jury when the country is drawn.</dd>
+</dl>
+<p style="margin-top:8mm;color:var(--muted);font-size:9pt">For technical details (installation, backups, settings for the server), see the README in the registry's code repository.</p>
+
+</body>
+</html>

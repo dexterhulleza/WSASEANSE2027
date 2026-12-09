@@ -13,6 +13,10 @@ A web registry for the Central, Host and Country Secretariats:
 
 The rules are enforced by the server, not just the page: a country can only read and change its own entries, delegation and files; hosts only their own skills; registration windows and delegation places are checked on every save.
 
+## User manual
+
+A plain-language, step-by-step manual with screenshots, for the Central, Host and Country Secretariats: [docs/manual/Skills-Registry-User-Manual.pdf](docs/manual/Skills-Registry-User-Manual.pdf) (source: [docs/manual/manual.html](docs/manual/manual.html)).
+
 ## Using the registry
 
 - **Home** is the first page after sign-in. **What to do now** lists what this account still has to do, each with a button, above the registration stage timeline (with days left).

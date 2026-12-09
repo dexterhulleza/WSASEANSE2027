@@ -465,7 +465,7 @@ summary.avatar { list-style: none; width: 40px; height: 40px; border-radius: 50%
 summary.avatar:hover, details[open] > summary.avatar { background: rgba(255,255,255,.28); }
 .acting-bar { background: var(--warn-soft); border-bottom: 1px solid #f3d9a4; color: #5c3700; }
 .acting-bar .wrap { display: flex; align-items: center; gap: 10px; padding-block: 8px; font-size: 14px; }
-.acting-bar span { flex: 1; min-width: 0; }
+.acting-bar span:not(.cc) { flex: 1; min-width: 0; }
 
 /* pop-ups: menus and term explanations */
 details.pop { position: relative; display: inline-block; }
