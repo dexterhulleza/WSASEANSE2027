@@ -834,13 +834,10 @@
     let card;
     if (!me.present && m.attendanceOpen) card = mCardCheckin(m, me);
     else if (isRound(open)) card = mCardRound(m, open, me);
-    else if (isRound(last) && (me.present || last.queue.some((id) => (last.rounds[id] || {}).mine))) card = mCardRoundDone(last);
     else if (open && open.choiceSet !== "none" && !me.present) card = mCardNotPresent(open);
     else if (open && open.choiceSet !== "none") card = open.myVote && !M.editing[open.id] ? mCardVoted(m, open) : mCardVote(m, open);
     else if (open) card = `<section class="focus">${mHead("Now discussing", open, true)}${open.description ? `<p class="muted">${esc(open.description)}</p>` : ""}<div class="note">No vote is needed for this item. This screen changes when voting opens.</div></section>`;
-    else if (last && last.choiceSet !== "none" && (me.present || last.myVote)) card = mCardResult(m, last);
-    else if (me.present) card = `<section class="focus calm"><div class="f-eyebrow">You are checked in</div><h1 class="f-title">Waiting for the next item</h1><p class="muted">Nothing needs your action right now. When the Chair opens an item, it appears here and your device will alert you.</p><div class="pulse-ring"></div></section>`;
-    else card = `<section class="focus calm"><div class="f-eyebrow">${esc(m.title)}</div><h1 class="f-title">Welcome</h1><p class="muted">The meeting will begin shortly. When the Central Secretariat opens the roll call, you will be asked to confirm your attendance here.</p><div class="pulse-ring"></div></section>`;
+    else card = mCardStandby(m, me, last);
     const step = isRound(open) && open.current ? `Registration · skill ${rPos(open, open.current)} of ${open.queue.length}` : open ? `Item ${open.no} of ${n}` : last ? `After item ${last.no} of ${n}` : `${n} agenda items`;
     const extras = [];
     if (set.showAgenda) extras.push(mDrawer("agenda", "Meeting agenda", m.agenda.length, `<ul class="mini">${m.agenda.map((a) => `<li class="${a.status === "open" ? "now" : ""}"><span class="no">${a.no}</span><span class="t">${esc(a.title)}</span>${mItemPill(a)}</li>`).join("")}</ul>`));
@@ -853,6 +850,23 @@
         <span class="pill">${m.present}/${m.total} present${m.quorumMet ? " · quorum" : ""}</span></div>
       ${m.notice ? `<div class="announce"><b>Notice from the Secretariat</b><span>${esc(m.notice)}</span></div>` : ""}
       ${card}${extras.join("")}</div>`;
+  }
+  /* Standby: no agenda item is open. The screen rests until the Chair opens the next item. */
+  const mClock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function mCardStandby(m, me, last) {
+    const next = m.agenda.find((a) => a.status === "pending");
+    const why = !me.present && !last ? `The meeting will begin shortly. ${m.attendanceOpen ? "" : "When the Central Secretariat opens the roll call, you will be asked to confirm your attendance here."}`
+      : !me.present ? "Your country is not marked present. Ask the Central Secretariat to mark you present so that you can vote."
+      : "No agenda item is open. Nothing needs your action. This screen wakes up by itself when the Chair opens the next item, and your device alerts you when a vote or answer is needed.";
+    let lastHtml = "";
+    if (last && isRound(last) && (me.present || last.queue.some((id) => (last.rounds[id] || {}).mine))) lastHtml = mDrawer("sb-" + last.id, `Last item · ${last.no}. ${esc(last.title)}`, last.confirmed ? "Entries created" : "Finished", `<div style="padding:0 16px 14px">${mCardRoundDone(last).replace('<section class="focus">', '<section>')}</div>`);
+    else if (last && last.choiceSet !== "none" && (me.present || last.myVote)) lastHtml = mDrawer("sb-" + last.id, `Last result · ${last.no}. ${esc(last.title)}`, last.decision ? M_DECISION[last.decision] : "Closed", `<div style="padding:4px 16px 14px">${mCardResult(m, last).replace(/^<section class="focus">/, "<section>")}</div>`);
+    return `<section class="focus standby" aria-live="polite"><div class="sb-mode"><span class="sb-dot"></span>Standby</div>
+      <div class="sb-clock" data-clock>${mClock()}</div>
+      <h1 class="f-title">${me.present ? "Please stand by" : last ? "Standby" : "Welcome"}</h1>
+      <p>${why}</p>
+      ${next ? `<div class="sb-next"><span>Next on the agenda</span><b><span class="f-no">${next.no}</span>${esc(next.title)}</b></div>` : ""}
+    </section>${lastHtml}`;
   }
   const mHead = (eyebrow, a, live) => `<div class="f-eyebrow ${live ? "live-dot" : ""}">${eyebrow}</div><h1 class="f-title">${a ? `<span class="f-no">${a.no}</span>${esc(a.title)}` : ""}</h1>`;
   function mCardCheckin(m, me) {
@@ -1520,6 +1534,7 @@
   /* ---------- boot ---------- */
   document.addEventListener("focusout", () => setTimeout(() => { if (S.deferred && !busyTyping() && $("#modal").hidden) scheduleRefresh(); }, 60));
   setInterval(() => { if (S.me && document.visibilityState === "visible") scheduleRefresh(); }, 10 * 60 * 1000);
+  setInterval(() => { document.querySelectorAll("[data-clock]").forEach((el) => { el.textContent = mClock(); }); }, 15 * 1000);
   render();
   refresh().then(() => startLive());
 })();

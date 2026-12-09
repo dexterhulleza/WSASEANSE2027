@@ -231,6 +231,18 @@ body.auth-mode main { max-width: none; padding: 0; display: block; }
 .bar b { text-align: right; }
 .stackbar { display: flex; height: 10px; border-radius: 9px; overflow: hidden; background: var(--surface-2); min-width: 120px; }
 .stackbar i { display: block; height: 100%; } .stackbar .y { background: var(--good); } .stackbar .a { background: #9aa3b5; } .stackbar .n { background: var(--bad); }
+.focus.standby { text-align: center; padding: 40px 26px 34px; background: linear-gradient(160deg, var(--band) 0%, #082a59 100%); color: #fff; border-color: transparent; }
+.focus.standby .f-title { justify-content: center; color: #fff; margin-top: 4px; }
+.focus.standby p { max-width: 470px; margin: 0 auto; color: rgba(255,255,255,.8); }
+.sb-mode { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22); border-radius: 99px; padding: 5px 14px; }
+.sb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--yellow); animation: sbpulse 2.4s ease-in-out infinite; }
+@keyframes sbpulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.sb-clock { font-size: 64px; font-weight: 300; letter-spacing: 1px; line-height: 1.1; margin: 22px 0 8px; font-variant-numeric: tabular-nums; }
+.sb-next { display: grid; gap: 6px; justify-items: center; margin: 24px auto 0; max-width: 520px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 14px 18px; }
+.sb-next > span { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: rgba(255,255,255,.7); }
+.sb-next b { display: flex; gap: 10px; align-items: center; font-size: 17px; text-align: left; }
+.sb-next .f-no { background: rgba(255,255,255,.16); width: 32px; height: 32px; font-size: 15px; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .sb-dot { animation: none; opacity: 1; } }
 .pulse-ring { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); margin: 22px auto 0; animation: ring 2s infinite; }
 @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(18,89,195,.45); } 70% { box-shadow: 0 0 0 16px rgba(18,89,195,0); } 100% { box-shadow: 0 0 0 0 rgba(18,89,195,0); } }
 .drawer { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -318,7 +330,7 @@ img.flag.sm { width: 36px; height: 24px; } img.flag.lg { width: 48px; height: 32
   .projector { padding: 20px; } .projector h1 { font-size: 28px; } .projector .box .n { font-size: 52px; }
 }
 @media (max-width: 560px) {
-  .focus { padding: 20px 16px; border-radius: 14px; } .focus.calm { padding: 34px 18px; }
+  .focus { padding: 20px 16px; border-radius: 14px; } .focus.calm { padding: 34px 18px; } .sb-clock { font-size: 48px; }
   .f-title { font-size: 21px; } .f-no { width: 32px; height: 32px; font-size: 15px; }
   .choices { gap: 8px; } .choice { padding: 16px 6px; font-size: 14px; }
   .ballot .v { font-size: 20px; } .bar { grid-template-columns: 90px 1fr 28px; }

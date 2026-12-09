@@ -25,11 +25,13 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 4. **Country screen** settings decide what countries see: the full agenda or only the current item, results (never, after voting closes, or live), the per-country breakdown, the "x of y have voted" count, and whether a vote can be changed until voting closes. A preview shows exactly what a chosen country sees.
 5. **Projector view** for the room, and **CSV** export of attendance, votes and remarks (the minutes). The projector shows each country's **flag** and the **name and position of its representative**, on the roll call and on every vote. Set them under Attendance → *Representative & flag* (the flag is uploaded once and used for every meeting: SVG, PNG, JPG or WEBP up to 1 MB; without one, the country code is shown). Countries can also give the representative's name and position when they check in.
 
-**Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or the result of the last item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
+**Country Secretariats** see one card at a time, chosen by the meeting state: confirm attendance, vote now, vote recorded, or answer in the registration round. When no agenda item is open, the screen goes to **standby**: a clock, "Please stand by", the next agenda item (if the agenda is shown to countries) and the last result folded away below. It wakes up by itself when the Chair opens the next item. Data a country is not allowed to see is filtered by the server, never sent to the browser. A country has one vote per item: any of its accounts can cast or change it, and the last one counts. The Central Secretariat cannot vote on behalf of a country. Every vote, check-in and decision is in the activity log.
 
 Only one meeting can be in session at a time. A meeting with recorded votes cannot be deleted.
 
 ![Country voting screen](docs/screenshots/country-vote.png)
+
+![Country screen on standby](docs/screenshots/country-standby.png)
 ![Central: agenda and voting](docs/screenshots/central-agenda.png)
 ![Phone: vote recorded](docs/screenshots/phone-voted.png)
 
