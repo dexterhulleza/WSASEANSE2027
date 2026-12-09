@@ -8,7 +8,8 @@ A web registry for the Central, Host and Country Secretariats:
 - **Host desk**: host countries manage their skills, host information and documents, and record a decision on every entry they receive.
 - **Deleting skills**: a skill can be deleted once its host declines it (status *Withdrawn*) or the country is unticked under Host countries. The host country can delete its own withdrawn skill while no country has entered it; the Central Secretariat can delete it together with its entries and documents. The Central tab lists countries that are no longer hosts but still have skills, with one button to delete all of them. Skills of a former host can't be edited; tick the country again to keep them. Every deletion is in the activity log.
 - **Meetings**: Organizing Committee meetings with a roll call, voting on each agenda item (Approve / Abstain / Disapprove, or Accept / Abstain / Do not accept) with remarks, the Committee's decisions, a projector view and CSV minutes. See [Meetings](#meetings).
-- **Central**: registration periods, host countries, roles and places, accounts, the event logo, demand vs capacity, entry decisions, CSV exports and an activity log.
+- **Provisional registration round**: during a meeting the Chair calls each skill, sector by sector and A to Z, and every present country answers whether it joins and with how many competitors. The members then adopt the summary (by skill or by country) by vote, and all the Provisional entries are created at once. See [Provisional registration round](#provisional-registration-round).
+- **Central**: skill sectors, registration periods, host countries, roles and places, accounts, the event logo, demand vs capacity, entry decisions, CSV exports and an activity log.
 
 The rules are enforced by the server, not just the page: a country can only read and change its own entries, delegation and files; hosts only their own skills; registration windows and delegation places are checked on every save.
 
@@ -31,6 +32,25 @@ Only one meeting can be in session at a time. A meeting with recorded votes cann
 ![Country voting screen](docs/screenshots/country-vote.png)
 ![Central: agenda and voting](docs/screenshots/central-agenda.png)
 ![Phone: vote recorded](docs/screenshots/phone-voted.png)
+
+## Provisional registration round
+
+The Provisional registration is done live in an Organizing Committee meeting instead of by each country on its own.
+
+1. **Sectors.** In the Central tab, under **Skill sectors**, the Central Secretariat chooses the sector of each skill. There are six: Construction and Building Technology; Creative Arts and Fashion; Information and Communication Technology; Manufacturing and Engineering Technology; Social and Personal Services; Transportation and Logistics. *Fill in the usual sector* suggests one for well-known WorldSkills skills; check it, then press **Save sectors**.
+2. **Add the round.** In Meetings → *Agenda & voting*, press **Add registration round**. It lists every active skill of a current host, sector by sector and A to Z within a sector. (If sectors or skills change before anyone answers, use **Rebuild the list of skills** in the console.)
+3. **Call each skill.** In the **Registration round** tab the Chair calls the first skill, then **Close and call next**. Any skill in the list can be called or reopened by clicking it.
+4. **Countries answer** on their own screens: **Join** or **Not joining**. For an individual skill a joining country chooses **1 or 2 competitors**. For a team skill it can send **1 team** only. The server enforces both limits. Host countries answer for their own skills like everyone else. Only countries marked present can answer, and they can change the answer until the Chair moves on, unless *Allow changing a vote* is off. The Central Secretariat can record the answer for a present country (✎ on its tile), which is marked "recorded by Central".
+5. **Live counts.** The console and the projector show who has answered, the countries joining and the competitors, against the skill's minimum and maximum.
+6. **Summary and adoption.** Once every skill has been called, the summary can be shown as a table, **by skill** (countries joining each skill) or **by country** (skills each country joins), always sector by sector. **Put to the members for adoption** adds the agenda item *Adoption of the Provisional registration results* (Adopt / Abstain / Do not adopt) right after the round. Every member's ballot shows the full summary, by skill or by country. Answers are frozen while it is on the agenda. Deleting the item reopens the round, but only before anyone votes.
+   - **Official Skill or TBD.** Every summary also applies the **minimum participation rule**, set in Central → Settings (default: at least **5 competitors from at least 3 countries**; a team counts as its members unless set otherwise). Skills that meet it are **Official Skills**; the rest are **TBD**, with what is missing. The rule is frozen when the results go to the members.
+7. **Create entries.** When the Committee records the decision **Approved** on the adoption item, the Chair presses **Create N Provisional entries**. Each skill's status also becomes **Official** or **TBD** under the adopted rule (Demo Skills and withdrawn skills are not changed). All entries are then created at once: one per competitor in an individual skill, one per team in a team skill. Each entry has the stage Provisional and the decision Pending. A country's earlier entries in a skill count toward its answer, and any extra earlier entries are listed for review. After that the round is locked, and it is exported in the meeting CSV.
+
+Countries absent from the meeting register afterwards in the Entries tab while the Provisional stage is open.
+
+![Chair console](docs/provisional-registration/2-chair-console.png)
+
+More screenshots: [docs/provisional-registration-session.md](docs/provisional-registration-session.md).
 
 ## Look and feel
 

@@ -1,0 +1,167 @@
+'use strict';
+// End-to-end checks of the Provisional registration round (sectors, answers, entry creation). Run with: npm test
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+let proc, base, dataDir;
+
+before(async () => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws27-round-'));
+  proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(__dirname, '..', 'server.js')], {
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: dataDir, COOKIE_SECURE: 'false', ADMIN_EMAIL: 'central@example.org', ADMIN_PASSWORD: 'central-pass-123' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  base = await new Promise((resolve, reject) => {
+    let out = '';
+    proc.stdout.on('data', (c) => { out += c; const m = out.match(/listening on port (\d+)/); if (m) resolve(`http://127.0.0.1:${m[1]}`); });
+    proc.on('exit', (code) => reject(new Error('server exited ' + code)));
+  });
+});
+after(() => { proc.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+
+function client() {
+  let cookie = '';
+  return async function call(method, url, body, raw) {
+    const headers = { 'X-Requested-With': 'fetch' };
+    if (cookie) headers.Cookie = cookie;
+    let payload;
+    if (raw) { payload = raw.body; headers['Content-Type'] = raw.type; }
+    else if (body !== undefined) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
+    const res = await fetch(base + url, { method, headers, body: payload });
+    const sc = res.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+    const text = await res.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, data };
+  };
+}
+
+
+const central = client(), ph = client(), vn = client(), th = client(), sg = client();
+let mid, rid, skills;
+const state = async (who) => (await who('GET', '/api/state')).data;
+const meeting = async (who) => (await state(who)).meetings.find((m) => m.id === mid);
+const roundItem = async (who) => (await meeting(who)).agenda.find((a) => a.id === rid);
+const sk = (name) => skills.find((s) => s.name === name);
+
+test('setup: accounts, live meeting, roll call', async () => {
+  assert.equal((await central('POST', '/api/auth/login', { email: 'central@example.org', password: 'central-pass-123' })).status, 200);
+  for (const [who, email, country] of [[ph, 'ph@example.org', 'PH'], [vn, 'vn@example.org', 'VN'], [th, 'th@example.org', 'TH'], [sg, 'sg@example.org', 'SG']]) {
+    const r = await central('POST', '/api/users', { name: email, email, role: 'country', country });
+    assert.equal((await who('POST', '/api/auth/login', { email, password: r.data.password })).status, 200);
+  }
+  const s = await state(central); skills = s.skills; mid = s.meetings[0].id;
+  assert.equal(s.settings.sectors.length, 6);
+  assert.ok(s.settings.sectors.includes('Transportation and Logistics'));
+  assert.equal(sk('Cloud Computing').sector, 'Information and Communication Technology');
+  assert.equal((await central('PUT', `/api/meetings/${mid}`, { status: 'live', attendanceOpen: true })).status, 200);
+  for (const who of [ph, vn, th]) assert.equal((await who('POST', `/api/meetings/${mid}/checkin`, { delegate: 'Rep' })).status, 200);
+});
+
+test('only Central assigns sectors, and only to known sectors', async () => {
+  const id = sk('Welding').id;
+  assert.equal((await ph('PUT', '/api/settings/sectors', { skills: { [id]: 'Transportation and Logistics' } })).status, 403);
+  assert.equal((await central('PUT', '/api/settings/sectors', { skills: { [id]: 'Aviation' } })).status, 400);
+  assert.equal((await central('PUT', '/api/settings/sectors', { skills: { [id]: 'Transportation and Logistics' } })).status, 200);
+  assert.equal((await state(central)).skills.find((s) => s.id === id).sector, 'Transportation and Logistics');
+  assert.equal((await central('PUT', '/api/settings/sectors', { skills: { [id]: 'Manufacturing and Engineering Technology' } })).status, 200);
+});
+
+test('the round lists skills sector by sector, A to Z', async () => {
+  const r = await central('POST', `/api/meetings/${mid}/agenda`, { kind: 'registration' });
+  assert.equal(r.status, 200); rid = r.data.id;
+  const it = await roundItem(central);
+  assert.equal(it.kind, 'registration'); assert.equal(it.choiceSet, 'none');
+  const names = it.queue.map((id) => sk2(id));
+  function sk2(id) { return skills.find((s) => s.id === id).name; }
+  assert.deepEqual(names.slice(0, 3), ['Electrical Installations', 'Plumbing and Heating', 'Refrigeration and Air Conditioning']);
+  assert.equal(names.at(-1), 'Restaurant Service');
+  assert.deepEqual(names.slice(names.indexOf('Industry 4.0'), names.indexOf('Industry 4.0') + 5), ['Industry 4.0', 'Mechanical Engineering CAD', 'Mechatronics', 'Mobile Robotics', 'Welding']);
+});
+
+test('countries answer only the skill in hand, within the limits', async () => {
+  const cloud = sk('Cloud Computing').id, mech = sk('Mechatronics').id, url = `/api/meetings/${mid}/agenda/${rid}`;
+  assert.equal((await vn('POST', `${url}/answer`, { skillId: cloud, join: true, count: 1 })).status, 409, 'not open yet');
+  assert.equal((await ph('POST', `${url}/round`, { action: 'open', skillId: cloud })).status, 403);
+  assert.equal((await central('POST', `${url}/round`, { action: 'open', skillId: cloud })).status, 200);
+  assert.equal((await vn('POST', `${url}/answer`, { skillId: cloud, join: true, count: 3 })).status, 400);
+  assert.equal((await vn('POST', `${url}/answer`, { skillId: cloud, join: true, count: 0 })).status, 400);
+  assert.equal((await vn('POST', `${url}/answer`, { skillId: cloud, join: true, count: 2 })).status, 200);
+  assert.equal((await sg('POST', `${url}/answer`, { skillId: cloud, join: true, count: 1 })).status, 409, 'SG is absent');
+  assert.equal((await sg('POST', `${url}/answer`, { skillId: cloud, join: false })).status, 409);
+  assert.equal((await ph('POST', `${url}/answer`, { skillId: cloud, join: false })).status, 200);
+  assert.equal((await central('POST', `${url}/answer`, { country: 'TH', skillId: cloud, join: true, count: 1 })).status, 200, 'Central records for a present country');
+  // a country sees its own answer, not others'
+  const mine = (await roundItem(vn)).rounds[cloud];
+  assert.deepEqual([mine.mine.join, mine.mine.count, mine.answered, mine.total], [true, 2, 3, null]);
+  assert.equal((await central('POST', `${url}/round`, { action: 'open', skillId: mech })).status, 200);
+  assert.equal((await vn('POST', `${url}/answer`, { skillId: cloud, join: true, count: 1 })).status, 409, 'skill closed');
+  assert.equal((await th('POST', `${url}/answer`, { skillId: mech, join: true, count: 2 })).status, 400, 'team: 1 team only');
+  assert.equal((await th('POST', `${url}/answer`, { skillId: mech, join: true })).status, 200, 'host answers its own skill');
+  assert.equal((await vn('POST', `${url}/answer`, { skillId: mech, join: true, count: 1 })).status, 200);
+  assert.equal((await roundItem(vn)).rounds[cloud].total.competitors, 3);
+  const c = await roundItem(central);
+  assert.deepEqual(c.summary[mech], { joining: 2, notJoining: 0, entries: 2, competitors: 4, counted: 4, class: 'TBD' }); // default rule: 5 from 3
+});
+
+test('after every skill is called, the members adopt the results; then all entries are created at once, counting earlier entries, and locks the round', async () => {
+  const url = `/api/meetings/${mid}/agenda/${rid}`, cloud = sk('Cloud Computing').id;
+  // VN already registered one Cloud Computing entry in the Entries tab (Provisional kept open for the test)
+  assert.equal((await central('PUT', '/api/settings', { windowStart: '', windowEnd: '', hostCountries: ['SG', 'TH', 'PH'],
+    registration: { Interest: { open: '2000-01-01', close: '2000-01-02' }, Provisional: { open: '2000-01-03', close: '2099-12-31' }, Definitive: { open: '', close: '' } },
+    minParticipation: { competitors: 3, countries: 2, teamAs: 'team' } })).status, 200);
+  assert.equal((await vn('POST', '/api/entries', { skillId: cloud })).status, 200);
+  assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'a skill is still open');
+  assert.equal((await central('POST', `${url}/round`, { action: 'close' })).status, 200);
+  assert.equal((await vn('POST', `${url}/confirm`)).status, 403);
+  assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'not adopted yet');
+  // the general rule: 3 competitors from 2 countries here, a team counting as one
+  const mech = sk('Mechatronics').id;
+  let sum = (await roundItem(central)).summary;
+  assert.deepEqual([sum[cloud].counted, sum[cloud].class], [3, 'Official']); // VN 2 + TH 1
+  assert.deepEqual([sum[mech].counted, sum[mech].class], [2, 'TBD']);      // 2 teams
+  const rules = (await state(central)).settings.registration;
+  const bad = await central('PUT', '/api/settings', { windowStart: '', windowEnd: '', hostCountries: ['SG', 'TH', 'PH'], registration: rules, minParticipation: { competitors: 3, countries: 12 } });
+  assert.equal(bad.status, 400);
+  assert.equal((await central('POST', `${url}/adoption`)).status, 409, 'skills still to call');
+  // call the remaining skills without answers
+  for (let i = 0; i < 20; i++) { const r = await central('POST', `${url}/round`, { action: 'next' }); if (!r.data.current) break; }
+  assert.equal((await ph('POST', `${url}/adoption`)).status, 403);
+  const ad = await central('POST', `${url}/adoption`);
+  assert.equal(ad.status, 200);
+  assert.equal((await central('POST', `${url}/adoption`)).status, 409, 'only once');
+  assert.equal((await central('POST', `${url}/round`, { action: 'open', skillId: cloud })).status, 409, 'round frozen during adoption');
+  const m1 = await meeting(central), adi = m1.agenda.findIndex((a) => a.id === ad.data.id);
+  assert.equal(m1.agenda[adi - 1].id, rid, 'adoption item follows the round');
+  assert.equal(m1.agenda[adi].options.yes, 'Adopt');
+  assert.match(m1.agenda[adi].description, /1 Official Skill and 16 skills TBD/);
+  // every member sees all answers with the adoption item
+  const seen = (await meeting(sg)).agenda;
+  const aurl = `/api/meetings/${mid}/agenda/${ad.data.id}`;
+  assert.equal((await central('POST', `${aurl}/status`, { status: 'open' })).status, 200);
+  const adSg = (await meeting(sg)).agenda.find((a) => a.id === ad.data.id);
+  assert.ok(seen); assert.equal(adSg.results.answers[cloud].VN.count, 2);
+  for (const who of [ph, vn, th]) assert.equal((await who('POST', `${aurl}/vote`, { choice: 'yes' })).status, 200);
+  assert.equal((await central('POST', `${aurl}/status`, { status: 'closed' })).status, 200);
+  assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'decision not recorded');
+  assert.equal((await central('POST', `${aurl}/decision`, { decision: 'approved' })).status, 200);
+  const r = await central('POST', `${url}/confirm`);
+  assert.equal(r.status, 200);
+  const skillsAfter = (await state(central)).skills;
+  assert.equal(skillsAfter.find((x) => x.id === cloud).status, 'Official');
+  assert.equal(skillsAfter.find((x) => x.name === 'Mechatronics').status, 'TBD');
+  assert.equal(skillsAfter.find((x) => x.name === 'Welding').status, 'TBD', 'no participants');
+  assert.equal(r.data.created, 4); // VN cloud +1 (has 1), TH cloud 1, TH mech 1, VN mech 1
+  const entries = (await state(central)).entries;
+  assert.equal(entries.filter((e) => e.skillId === cloud && e.country === 'VN').length, 2);
+  assert.equal(entries.filter((e) => e.skillId === cloud && e.country === 'PH').length, 0);
+  assert.ok(entries.filter((e) => e.source).every((e) => e.stage === 'Provisional' && e.decision === 'Pending'));
+  assert.equal((await central('POST', `${url}/confirm`)).status, 409);
+  assert.equal((await central('POST', `${url}/round`, { action: 'next' })).status, 409);
+  assert.equal((await central('DELETE', url)).status, 409);
+  const csv = await central('GET', `/api/export/meeting-${mid}.csv`);
+  assert.match(csv.data, /Cloud Computing.*Viet Nam.*Join: 2 competitors/);
+  assert.match(csv.data, /Mechatronics.*Thailand.*Join: 1 team/);
+});
