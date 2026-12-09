@@ -61,6 +61,19 @@ The Provisional registration is done live in an Organizing Committee meeting ins
 
 Countries absent from the meeting register afterwards in the Entries tab while the Provisional stage is open.
 
+### Late changes after the round
+
+Once the round is confirmed (entries created), a country can still change its mind about a skill: join it, change its number of competitors, or withdraw. The adopted round is never rewritten; late changes are recorded on top of it and go through the same steps as the round.
+
+1. **Request.** A present country presses **Ask for a late change** in Meetings, chooses the skill and the new answer (Not joining / Join with 1 / Join with 2), and can add a reason. The Central Secretariat can also **Record a change for a country** (for example one asked for from the floor); it is agreed at once. A country has at most one pending change per skill and can withdraw it until the Chair agrees.
+2. **Review.** In the **Registration round** tab, the **Late changes** panel lists the requests with their effect on the skill: competitors and countries before and after, and whether it would become **Official** or **TBD** under the rule adopted with the round. A warning is shown if the withdrawing country holds the skill's Jury Chairperson, Chief Expert or Deputy post. The Chair **Agrees** or **Declines**.
+3. **Adoption.** **Put N changes to the members** adds the agenda item *Adoption of late changes to the Provisional registration*, which lists each change and its effect, after the round. The members vote as usual (Adopt / Abstain / Do not adopt).
+4. **Apply.** When the decision is **Approved**, **Apply the N late changes** creates the new Provisional entries (decision Pending), withdraws the extra ones of a country that withdraws or lowers its number, and sets each skill concerned to **Official** or **TBD** again. If the decision is not approved, **Close as not adopted** sets the changes aside; they stay listed under *Settled*.
+
+The **Next step** button in the meeting bar walks the Chair through these steps, and late changes are included in the meeting CSV.
+
+![Late change requests in the Chair console](docs/provisional-registration/late-2-chair-review.png)
+
 ![Chair console](docs/provisional-registration/2-chair-console.png)
 
 More screenshots: [docs/provisional-registration-session.md](docs/provisional-registration-session.md).

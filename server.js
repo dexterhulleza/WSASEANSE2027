@@ -706,10 +706,10 @@ function meetingView(m, user, asCountry) {
   if (isCentral(user) && !asCountry) {
     return { ...head, attendance: m.attendance,
       agenda: m.agenda.map((a, i) => ({ ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
-        ...(a.kind === 'registration' ? { summary: roundSummary(a) } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) })) };
+        ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a, id, effAnswers(a, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) })) };
   }
   // the item that puts a round to the members carries every answer, so each member sees what it adopts
-  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); return !r ? null : r.kind === 'officials' ? officialsResults(r) : roundResults(r); };
+  const resultsFor = (a) => { const r = m.agenda.find((x) => x.id === a.adoptionOf); if (!r) return null; if (a.lateBatch) { const b = (r.lateBatches || []).find((x) => x.id === a.lateBatch); return b ? lateResults(r, b) : null; } return r.kind === 'officials' ? officialsResults(r) : roundResults(r); };
   const c = asCountry || user.country, s = m.settings;
   const open = m.agenda.find((a) => a.status === 'open') || null;
   const lastClosed = open ? null : m.agenda.filter((a) => a.status === 'closed' && a.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0] || null;
@@ -746,7 +746,10 @@ function meetingView(m, user, asCountry) {
       votes: show && s.showBreakdown ? votes : null,
       myVote });
   });
-  return { ...head, attendance: { [c]: m.attendance[c] || { present: false } }, me: c,
+  const lr = [...m.agenda].reverse().find((a) => a.kind === 'registration' && a.confirmed);
+  const late = lr ? { item: lr.id, no: itemNo(m, lr), queue: lr.queue, mine: Object.fromEntries((lr.queue || []).map((id) => [id, effAnswers(lr, id)[c] || null])),
+    changes: (lr.late || []).filter((x) => x.country === c).map((x) => ({ id: x.id, skillId: x.skillId, join: x.join, count: x.count, before: x.before, reason: x.reason, status: x.status, at: x.at, byCentral: !!x.byCentral })) } : null;
+  return { ...head, attendance: { [c]: m.attendance[c] || { present: false } }, me: c, late,
     focus: { openId: open ? open.id : null, lastClosedId: lastClosed ? lastClosed.id : null }, agenda };
 }
 function meetingsFor(user) {
@@ -898,7 +901,11 @@ route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
   if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
   if (it.kind === 'registration' && (hasAnswers(it) || it.confirmed)) fail(409, 'Countries have answered in this round, so it cannot be deleted.');
   if (it.kind === 'officials' && (it.recorded || (it.draws || []).length)) fail(409, 'A draw has been made for this item, so it stays in the record and cannot be deleted.');
-  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r && r.recorded) fail(409, 'The appointments from this adoption were recorded, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
+  if (it.adoptionOf && it.lateBatch) {
+    const r = m.agenda.find((a) => a.id === it.adoptionOf), b = r && (r.lateBatches || []).find((x) => x.id === it.lateBatch);
+    if (b && (b.applied || b.rejected)) fail(409, 'These late changes are settled, so the item stays in the record.');
+    if (b) { for (const x of r.late || []) if (x.batch === b.id) { x.status = 'agreed'; delete x.batch; } r.lateBatches = r.lateBatches.filter((x) => x !== b); }
+  } else if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r && r.recorded) fail(409, 'The appointments from this adoption were recorded, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
   m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
   return { ok: true };
@@ -1144,6 +1151,155 @@ route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
   const st2 = Object.values(it.confirmed.statuses), nOff = st2.filter((x) => x === 'Official').length, nTbd = st2.length - nOff;
   changed(user, 'CENTRAL', 'Confirmed registration round', `${m.title} · ${st2.length ? `skills set to Official ${nOff}, TBD ${nTbd} · ` : ''}${created} new Provisional entr${created === 1 ? 'y' : 'ies'}${upgraded ? `, ${upgraded} moved to Provisional` : ''}${review.length ? ` · to review: ${review.join('; ')}` : ''}`);
   return { ok: true, created, upgraded, review, statuses: it.confirmed.statuses };
+});
+
+/* ================================================================== LATE CHANGES
+   After a round is confirmed, a country can still ask, in the meeting, to join a
+   skill (or change how many competitors it sends) or to withdraw from it. The
+   Chair agrees or declines each request; the agreed changes go to the members
+   for adoption as one voting item; once adopted, the Chair applies them: the
+   country's Provisional entries in that skill are created or withdrawn to match,
+   and each skill concerned is classified again (Official or TBD) under the rule
+   adopted with the round. The original answers stay as they were adopted. */
+const LATE_PENDING = ['requested', 'agreed', 'voting'];
+const lateOf = (it) => (it.late = it.late || []);
+const batchesOf = (it) => (it.lateBatches = it.lateBatches || []);
+// a skill's answers with every applied late change laid over the round's answers, in order
+function effAnswers(it, skillId, extra) {
+  const out = { ...(((it.rounds || {})[skillId] || {}).answers || {}) };
+  for (const x of [...(it.late || []).filter((y) => y.status === 'applied'), ...(extra || [])]) if (x.skillId === skillId) out[x.country] = { join: x.join, count: x.count };
+  return out;
+}
+function skillClass(it, skillId, answers) {
+  const sk = store.get('skills', skillId) || {}, rule = it.rule || ruleOf(getSettings());
+  const joined = Object.entries(answers).filter(([, a]) => a.join), entries = joined.reduce((t, [, a]) => t + a.count, 0);
+  const counted = ruleCompetitors(sk, entries, rule);
+  return { countries: joined.length, entries, competitors: sk.type === 'Team' ? entries * (Number(sk.teamSize) || 1) : entries, counted, class: classify(counted, joined.length, rule) };
+}
+// what a change does to its skill, counting the changes already applied (and, for a batch, those before it)
+function lateEffect(it, x, prior) {
+  const before = skillClass(it, x.skillId, effAnswers(it, x.skillId, prior));
+  const after = skillClass(it, x.skillId, effAnswers(it, x.skillId, [...(prior || []), x]));
+  const sk = store.get('skills', x.skillId) || {}, o = sk.officials || {};
+  const post = x.join ? '' : o.jc === x.country ? 'Jury Chairperson' : o.ce === x.country ? 'Chief Expert' : o.dce === x.country ? 'Deputy Chief Expert' : '';
+  return { before, after, officials: post };
+}
+const lateText = (sk, x) => (!x ? 'no answer' : !x.join ? 'not joining' : (sk || {}).type === 'Team' ? '1 team' : `${x.count} competitor${x.count === 1 ? '' : 's'}`);
+const lateResults = (it, batch) => {
+  const list = (it.late || []).filter((x) => batch.changes.includes(x.id)), done = [];
+  return { kind: 'late', rule: it.rule || ruleOf(getSettings()), changes: list.map((x) => { const e = x.result || lateEffect(it, x, done); done.push(x); return { id: x.id, country: x.country, skillId: x.skillId, before: x.before, join: x.join, count: x.count, reason: x.reason, effect: e }; }) };
+};
+const lateView = (it) => (it.late || []).map((x) => ({ ...x, effect: x.result || lateEffect(it, x) }));
+function confirmedRound(m, id) {
+  const it = roundOf(itemOf(m, id));
+  if (!it.confirmed) fail(409, 'Late changes are possible once the round is confirmed. Until then, reopen the skill in the round.');
+  return it;
+}
+
+route('POST', '/api/meetings/:id/agenda/:item/late', ({ user, params, body }) => {
+  const m = getMeeting(params.id), it = confirmedRound(m, params.item), act = body.action, late = lateOf(it);
+  const find = () => late.find((x) => x.id === str(body.id, 40)) || fail(404, 'That late change was not found.');
+  let what, who = 'CENTRAL';
+  if (act === 'request') {
+    needLive(m);
+    const c = isCentral(user) ? str(body.country, 4) : isCountry(user) ? user.country : fail(403, 'Requests come from Country Secretariat accounts.');
+    if (!COUNTRIES[c]) fail(400, 'Choose a valid country.');
+    if (!(m.attendance[c] || {}).present) fail(409, isCentral(user) ? `${COUNTRIES[c]} is not marked present.` : 'Confirm attendance before asking for a late change.');
+    const skillId = str(body.skillId, 80), sk = store.get('skills', skillId);
+    if (!sk || !(it.queue || []).includes(skillId)) fail(404, 'That skill is not in this round.');
+    if (sk.status === 'Withdrawn') fail(409, 'This skill has been withdrawn.');
+    const join = body.join === true;
+    let count = 0;
+    if (join) {
+      if (sk.type === 'Team') count = 1;
+      else { count = Number(body.count); if (!Number.isInteger(count) || count < 1 || count > MAX_INDIVIDUAL) fail(400, `Choose 1 or ${MAX_INDIVIDUAL} competitors.`); }
+    }
+    const cur = effAnswers(it, skillId)[c] || null;
+    if ((cur ? cur.join && cur.count : 0) === count) fail(409, `${COUNTRIES[c]} already has ${lateText(sk, cur || { join: false })} in ${sk.name}.`);
+    const open = late.find((x) => x.country === c && x.skillId === skillId && LATE_PENDING.includes(x.status));
+    if (open && open.status === 'voting') fail(409, `A late change for ${COUNTRIES[c]} in ${sk.name} is with the members for adoption. Wait for their decision.`);
+    const x = { id: open ? open.id : newId(), country: c, skillId, join, count, before: cur ? { join: cur.join, count: cur.count } : null, reason: str(body.reason, 300),
+      status: isCentral(user) ? 'agreed' : 'requested', at: Date.now(), by: user.id, ...(isCentral(user) ? { byCentral: true } : {}) };
+    if (open) late[late.indexOf(open)] = x; else late.push(x);
+    who = asOf(user, c); what = `${isCentral(user) ? 'Recorded' : 'Requested'} late change · ${sk.host} ${sk.name}: ${lateText(sk, cur)} → ${lateText(sk, x)}`;
+  } else if (act === 'cancel') {
+    const x = find();
+    if (!isCentral(user) && !(isCountry(user) && user.country === x.country)) fail(403, 'Not your request.');
+    if (!['requested', 'agreed'].includes(x.status)) fail(409, 'This change can no longer be withdrawn.');
+    if (!isCentral(user) && x.status !== 'requested') fail(409, 'The Chair has already agreed to this change. Ask the Chair to set it aside.');
+    late.splice(late.indexOf(x), 1); who = asOf(user, x.country); what = `Withdrew late change request · ${skillLabel(x.skillId)}`;
+  } else if (act === 'agree' || act === 'decline' || act === 'reopen') {
+    needCentral(user);
+    const x = find();
+    if (act === 'agree') { if (x.status !== 'requested') fail(409, 'Only a request can be agreed.'); x.status = 'agreed'; }
+    else if (act === 'decline') { if (!['requested', 'agreed'].includes(x.status)) fail(409, 'This change can no longer be declined.'); x.status = 'declined'; }
+    else { if (x.status !== 'declined') fail(409, 'Only a declined change can be reopened.'); if (late.some((y) => y !== x && y.country === x.country && y.skillId === x.skillId && LATE_PENDING.includes(y.status))) fail(409, 'There is a newer request for this country and skill.'); x.status = 'requested'; }
+    x.decidedAt = Date.now(); x.decidedBy = user.id;
+    what = `${{ agree: 'Agreed', decline: 'Declined', reopen: 'Reopened' }[act]} late change · ${COUNTRIES[x.country]} · ${skillLabel(x.skillId)}`;
+  } else if (act === 'adopt') {
+    needCentral(user);
+    const list = late.filter((x) => x.status === 'agreed');
+    if (!list.length) fail(409, 'No agreed late change to put to the members.');
+    const batch = { id: newId(), changes: list.map((x) => x.id), at: Date.now(), by: user.id, applied: null, rejected: null };
+    const res = lateResults(it, batch);
+    const lines = res.changes.map((c) => { const sk = store.get('skills', c.skillId) || {}; return `${COUNTRIES[c.country]}, ${sk.name}: ${lateText(sk, c.before)} → ${lateText(sk, c)}${c.effect.before.class !== c.effect.after.class ? ` (the skill becomes ${c.effect.after.class})` : ''}`; });
+    const ad = { id: newId(), title: str(body.title, 200) || `Adoption of late changes to the Provisional registration (${list.length})`,
+      description: `Proposal: adopt ${list.length} late change${list.length === 1 ? '' : 's'} to the Provisional registration adopted at item ${itemNo(m, it)}: ${lines.join('; ')}. Entries are created or withdrawn to match, and each skill concerned is classified again under the rule adopted with the round.`.slice(0, 2000),
+      choiceSet: 'approve', labels: { yes: 'Adopt', abstain: 'Abstain', no: 'Do not adopt' }, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, adoptionOf: it.id, lateBatch: batch.id };
+    const after = [it, ...m.agenda.filter((a) => a.adoptionOf === it.id)].map((a) => m.agenda.indexOf(a)).reduce((x, y) => Math.max(x, y), -1);
+    m.agenda.splice(after + 1, 0, ad);
+    batch.adoptionId = ad.id; batchesOf(it).push(batch);
+    for (const x of list) { x.status = 'voting'; x.batch = batch.id; }
+    what = `Put ${list.length} late change${list.length === 1 ? '' : 's'} to the members · item ${itemNo(m, ad)}`;
+  } else if (act === 'apply' || act === 'reject') {
+    needCentral(user);
+    const batch = batchesOf(it).find((b) => b.id === str(body.batch, 40)) || fail(404, 'That set of late changes was not found.');
+    if (batch.applied || batch.rejected) fail(409, 'This set of late changes is already settled.');
+    const ad = m.agenda.find((a) => a.id === batch.adoptionId);
+    if (!ad || ad.status !== 'closed' || !ad.decision) fail(409, `Close voting on item ${ad ? itemNo(m, ad) : ''} and record the Committee's decision first.`);
+    const list = late.filter((x) => batch.changes.includes(x.id));
+    if (act === 'reject') {
+      if (ad.decision === 'approved') fail(409, 'The members adopted these changes. Apply them.');
+      batch.rejected = { at: Date.now(), by: user.id, decision: ad.decision };
+      for (const x of list) x.status = 'rejected';
+      what = `Late changes not adopted · item ${itemNo(m, ad)}`;
+    } else {
+      if (ad.decision !== 'approved') fail(409, `The members did not adopt these changes (decision: ${ad.decision.replace('_', ' ')}).`);
+      const now = Date.now(), tag = `Late change at ${m.title}`, touched = new Set();
+      let created = 0, withdrawn = 0;
+      db.exec('BEGIN');
+      try {
+        for (const x of list) {
+          const mine = store.all('entries').filter((e) => e.skillId === x.skillId && e.country === x.country && decisionOf(e) !== 'Withdrawn').sort((p, q) => (p.createdAt || 0) - (q.createdAt || 0));
+          const want = x.join ? x.count : 0;
+          for (const e of mine.slice(0, want)) if (STAGES.indexOf(e.stage || 'Interest') < STAGES.indexOf('Provisional')) store.put('entries', e.id, { ...e, stage: 'Provisional', updatedBy: user.id, updatedAt: now });
+          for (let k = mine.length; k < want; k++) {
+            store.put('entries', newId(), { skillId: x.skillId, country: x.country, competitors: '', expert: '', notes: tag, stage: 'Provisional', decision: 'Pending',
+              source: { meeting: m.id, item: it.id, late: x.id }, createdBy: user.id, createdAt: now, updatedBy: user.id, updatedAt: now });
+            created++;
+          }
+          // fewer places than before: the most recent entries are withdrawn first
+          for (const e of mine.slice(want).reverse()) { store.put('entries', e.id, { ...e, decision: 'Withdrawn', notes: [e.notes, tag].filter(Boolean).join(' · '), updatedBy: user.id, updatedAt: now }); withdrawn++; }
+          x.result = lateEffect(it, x); x.status = 'applied'; x.appliedAt = now; touched.add(x.skillId);
+        }
+        const statuses = {};
+        for (const id of touched) {
+          const sk = store.get('skills', id); if (!sk || !['Proposed', 'Official', 'TBD'].includes(sk.status || 'Proposed')) continue;
+          const to = skillClass(it, id, effAnswers(it, id)).class;
+          if ((sk.status || 'Proposed') !== to) { store.put('skills', id, { ...sk, status: to, updatedBy: user.id, updatedAt: now }); statuses[id] = to; }
+        }
+        batch.applied = { at: now, by: user.id, created, withdrawn, statuses };
+        saveMeeting(m);
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      const st = Object.entries(batch.applied.statuses);
+      changed(user, 'CENTRAL', 'Applied late changes', `${m.title} · item ${itemNo(m, ad)} · ${created} entr${created === 1 ? 'y' : 'ies'} created, ${withdrawn} withdrawn${st.length ? ` · ${st.map(([id, s]) => `${skillLabel(id)} now ${s}`).join('; ')}` : ''}`);
+      return { ok: true, created, withdrawn, statuses: batch.applied.statuses };
+    }
+  } else fail(400, 'Unknown action.');
+  saveMeeting(m);
+  changed(user, who, what, `${m.title} · item ${itemNo(m, it)}`);
+  return { ok: true };
 });
 
 /* ================================================================== SKILL OFFICIALS
@@ -1510,6 +1666,11 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
             rows.push([m.title, i + 1, `${a.title}: ${sk.sector || 'No sector'} · ${sk.host || ''} ${sk.name}`, r.status, a.confirmed ? 'Entries created' : '', COUNTRIES[c], at.present ? 'Present' : 'Absent', at.delegate || '', at.position || '',
               ans, '', v ? names.get(v.by) || '' : '', v ? new Date(v.at).toISOString() : '']);
           }
+        }
+        for (const x of a.late || []) {
+          const sk = store.get('skills', x.skillId) || { name: x.skillId }, at = m.attendance[x.country] || {};
+          rows.push([m.title, i + 1, `${a.title}: late change · ${sk.host || ''} ${sk.name}`, x.status, x.status === 'applied' ? 'Applied' : '', COUNTRIES[x.country], at.present ? 'Present' : 'Absent', at.delegate || '', at.position || '',
+            `${lateText(sk, x.before)} → ${lateText(sk, x)}`, x.reason || '', names.get(x.by) || '', new Date(x.at).toISOString()]);
         }
         return;
       }
