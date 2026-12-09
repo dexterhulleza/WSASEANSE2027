@@ -704,7 +704,7 @@ function meetingView(m, user, asCountry) {
   const head = { id: m.id, title: m.title, date: m.date || '', venue: m.venue || '', status: m.status, notice: m.notice || '',
     attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
   if (isCentral(user) && !asCountry) {
-    return { ...head, attendance: m.attendance, records: meetingRecords(m),
+    return { ...head, attendance: m.attendance, records: { ...meetingRecords(m), effects: meetingEffects(m).text },
       agenda: m.agenda.map((a0, i) => { const a = a0.kind === 'registration' ? effRound(a0) : a0; return { ...a, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
         ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a0), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a0, id, effAnswers(a0, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) }; }) };
   }
@@ -813,6 +813,50 @@ route('PUT', '/api/meetings/:id', ({ user, params, body }) => {
   changed(user, 'CENTRAL', what, m.title);
   return { ok: true };
 });
+/* What a meeting wrote to the registry, so that a reset can take it back. The
+   trail keeps, for each entry and skill the meeting touched, its state before the
+   meeting first changed it: null for an entry the meeting created. */
+const trailOf = (m) => (m.trail = m.trail || { entries: {}, skills: {} });
+function trailEntry(m, id, e) { const t = trailOf(m).entries; if (!(id in t)) t[id] = e ? { stage: e.stage, decision: e.decision, notes: e.notes || '' } : null; }
+function trailSkill(m, sk, key) { const t = trailOf(m).skills, x = (t[sk.id] = t[sk.id] || {}); if (!(key in x)) x[key] = sk[key] === undefined ? null : sk[key]; }
+// entries and skills a meeting changed: from its trail, and for meetings recorded
+// before the trail existed, from the marks the meeting left (entry source, officials, late-change notes)
+function meetingEffects(m) {
+  const t = m.trail || { entries: {}, skills: {} }, late = `Late change at ${m.title}`;
+  const entries = store.all('entries'), skills = store.all('skills');
+  const created = entries.filter((e) => (e.id in t.entries ? t.entries[e.id] === null : !!(e.source && e.source.meeting === m.id)));
+  const changedE = entries.filter((e) => (e.id in t.entries ? t.entries[e.id] !== null : (!(e.source && e.source.meeting === m.id) && e.decision === 'Withdrawn' && String(e.notes || '').includes(late))));
+  const oldStatus = {};
+  for (const a of m.agenda) if (a.kind === 'registration') {
+    for (const [id, to] of Object.entries((a.confirmed || {}).statuses || {})) oldStatus[id] = to;
+    for (const x of a.late || []) if (x.applied && x.applied.status) oldStatus[x.skillId] = x.applied.status;
+  }
+  const status = skills.filter((sk) => { const x = t.skills[sk.id]; return x && 'status' in x ? (sk.status || 'Proposed') !== (x.status || 'Proposed') : !!oldStatus[sk.id] && sk.status === oldStatus[sk.id]; });
+  const officials = skills.filter((sk) => { const x = t.skills[sk.id]; return x && 'officials' in x ? JSON.stringify(sk.officials || null) !== JSON.stringify(x.officials) : !!(sk.officials && sk.officials.meeting === m.id); });
+  const parts = [created.length && `${created.length} entr${created.length === 1 ? 'y' : 'ies'} created`, changedE.length && `${changedE.length} entr${changedE.length === 1 ? 'y' : 'ies'} changed`,
+    status.length && `${status.length} skill status${status.length === 1 ? '' : 'es'}`, officials.length && `officials recorded on ${officials.length} skill${officials.length === 1 ? '' : 's'}`].filter(Boolean);
+  return { any: parts.length > 0, text: parts.join(', '), created, changed: changedE, status, officials, t };
+}
+// take back what the meeting wrote to the registry (call inside a transaction)
+function undoMeeting(m, user, fx) {
+  const now = Date.now(), stamp = { updatedBy: user.id, updatedAt: now }, late = ` · Late change at ${m.title}`, late0 = `Late change at ${m.title}`;
+  const files = [];
+  for (const e of fx.created) {
+    for (const f of db.prepare("SELECT id FROM files WHERE scope = 'entry' AND target = ?").all(e.id)) { db.prepare('DELETE FROM files WHERE id = ?').run(f.id); files.push(f.id); }
+    store.del('entries', e.id);
+  }
+  for (const e of fx.changed) {
+    const prev = fx.t.entries[e.id] || { decision: 'Pending', notes: String(e.notes || '').split(late).join('').split(late0).join('') };
+    store.put('entries', e.id, { ...e, ...prev, ...stamp });
+  }
+  for (const sk of fx.status) { const x = fx.t.skills[sk.id]; store.put('skills', sk.id, { ...store.get('skills', sk.id), status: x && 'status' in x ? x.status || 'Proposed' : 'Proposed', ...stamp }); }
+  for (const sk of fx.officials) {
+    const x = fx.t.skills[sk.id], cur = { ...store.get('skills', sk.id), ...stamp };
+    if (x && 'officials' in x && x.officials) cur.officials = x.officials; else delete cur.officials;
+    store.put('skills', sk.id, cur);
+  }
+  return files;
+}
 // what a meeting holds that would be lost with it
 function meetingRecords(m) {
   const votes = m.agenda.reduce((t, a) => t + Object.keys(a.votes || {}).length, 0);
@@ -875,8 +919,8 @@ route('POST', '/api/meetings/:id/reset', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id);
   if (m.status === 'live') fail(409, 'The meeting is in session. Close it before resetting it.');
-  const rec = meetingRecords(m);
-  if (rec.any && str(body.confirm, 200) !== m.title.trim()) fail(409, `This meeting has a record (${rec.text}). Type its title to confirm the reset.`);
+  const rec = meetingRecords(m), fx = meetingEffects(m), text = [rec.text, fx.text].filter(Boolean).join('; ');
+  if ((rec.any || fx.any) && str(body.confirm, 200) !== m.title.trim()) fail(409, `This meeting has a record (${text}). Type its title to confirm the reset.`);
   const st = getSettings(), fresh = { status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {} };
   const before = m.agenda.length;
   m.agenda = m.agenda.filter((a) => !a.adoptionOf).map((a) => {
@@ -885,11 +929,14 @@ route('POST', '/api/meetings/:id/reset', ({ user, params, body }) => {
     if (a.kind === 'officials') return { ...base, kind: 'officials', ...newOfficials(st), neutral: a.neutral !== false };
     return base;
   });
-  Object.assign(m, { status: 'upcoming', attendance: {}, attendanceOpen: false, notice: '' });
-  saveMeeting(m);
+  Object.assign(m, { status: 'upcoming', attendance: {}, attendanceOpen: false, notice: '', trail: { entries: {}, skills: {} } });
+  let files = [];
+  db.exec('BEGIN');
+  try { files = undoMeeting(m, user, fx); saveMeeting(m); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
+  for (const f of files) fs.rmSync(path.join(UPLOAD_DIR, f), { force: true });
   const removed = before - m.agenda.length;
-  changed(user, 'CENTRAL', 'Reset meeting', `${m.title} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'} kept${removed ? `, ${removed} adoption item${removed === 1 ? '' : 's'} removed` : ''}${rec.any ? ` · cleared ${rec.text}` : ''}`);
-  return { ok: true, kept: m.agenda.length, removed };
+  changed(user, 'CENTRAL', 'Reset meeting', `${m.title} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'} kept${removed ? `, ${removed} adoption item${removed === 1 ? '' : 's'} removed` : ''}${rec.any ? ` · cleared ${rec.text}` : ''}${fx.any ? ` · taken back from the registry: ${fx.text}` : ''}`);
+  return { ok: true, kept: m.agenda.length, removed, undone: fx.text };
 });
 route('POST', '/api/meetings/:id/attendance-reset', ({ user, params }) => {
   needCentral(user);
@@ -1195,10 +1242,11 @@ route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
         const want = a.join ? a.count : 0;
         // earlier entries (e.g. from the Interest stage) are moved to Provisional first
         for (const e of mine.slice(0, want)) {
-          if (STAGES.indexOf(e.stage || 'Interest') < STAGES.indexOf('Provisional')) { store.put('entries', e.id, { ...e, stage: 'Provisional', updatedBy: user.id, updatedAt: now }); upgraded++; }
+          if (STAGES.indexOf(e.stage || 'Interest') < STAGES.indexOf('Provisional')) { trailEntry(m, e.id, e); store.put('entries', e.id, { ...e, stage: 'Provisional', updatedBy: user.id, updatedAt: now }); upgraded++; }
         }
         for (let k = mine.length; k < want; k++) {
-          store.put('entries', newId(), { skillId, country: c, competitors: '', expert: '', notes: tag, stage: 'Provisional', decision: 'Pending',
+          const eid = newId(); trailEntry(m, eid, null);
+          store.put('entries', eid, { skillId, country: c, competitors: '', expert: '', notes: tag, stage: 'Provisional', decision: 'Pending',
             source: { meeting: m.id, item: it.id }, createdBy: user.id, createdAt: now, updatedBy: user.id, updatedAt: now });
           created++;
         }
@@ -1210,7 +1258,7 @@ route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
     for (const skillId of it.queue) {
       const sk = store.get('skills', skillId); if (!sk || !['Proposed', 'Official', 'TBD'].includes(sk.status || 'Proposed')) continue;
       const to = sum[skillId].class;
-      if ((sk.status || 'Proposed') !== to) { store.put('skills', skillId, { ...sk, status: to, updatedBy: user.id, updatedAt: now }); statuses[skillId] = to; }
+      if ((sk.status || 'Proposed') !== to) { trailSkill(m, sk, 'status'); store.put('skills', skillId, { ...sk, status: to, updatedBy: user.id, updatedAt: now }); statuses[skillId] = to; }
     }
     it.confirmed = { at: now, by: user.id, created, upgraded, review, adoption: ad.id, statuses };
     it.status = 'closed'; it.closedAt = now;
@@ -1285,19 +1333,20 @@ function applyLate(m, it, x, user) {
   try {
     const mine = store.all('entries').filter((e) => e.skillId === x.skillId && e.country === x.country && decisionOf(e) !== 'Withdrawn').sort((p, q) => (p.createdAt || 0) - (q.createdAt || 0));
     const want = x.join ? x.count : 0;
-    for (const e of mine.slice(0, want)) if (STAGES.indexOf(e.stage || 'Interest') < STAGES.indexOf('Provisional')) store.put('entries', e.id, { ...e, stage: 'Provisional', updatedBy: user.id, updatedAt: now });
+    for (const e of mine.slice(0, want)) if (STAGES.indexOf(e.stage || 'Interest') < STAGES.indexOf('Provisional')) { trailEntry(m, e.id, e); store.put('entries', e.id, { ...e, stage: 'Provisional', updatedBy: user.id, updatedAt: now }); }
     for (let k = mine.length; k < want; k++) {
-      store.put('entries', newId(), { skillId: x.skillId, country: x.country, competitors: '', expert: '', notes: tag, stage: 'Provisional', decision: 'Pending',
+      const eid = newId(); trailEntry(m, eid, null);
+      store.put('entries', eid, { skillId: x.skillId, country: x.country, competitors: '', expert: '', notes: tag, stage: 'Provisional', decision: 'Pending',
         source: { meeting: m.id, item: it.id, late: x.id }, createdBy: user.id, createdAt: now, updatedBy: user.id, updatedAt: now });
       created++;
     }
     // fewer places than before: the most recent entries are withdrawn first
-    for (const e of mine.slice(want).reverse()) { store.put('entries', e.id, { ...e, decision: 'Withdrawn', notes: [e.notes, tag].filter(Boolean).join(' · '), updatedBy: user.id, updatedAt: now }); withdrawn++; }
+    for (const e of mine.slice(want).reverse()) { trailEntry(m, e.id, e); store.put('entries', e.id, { ...e, decision: 'Withdrawn', notes: [e.notes, tag].filter(Boolean).join(' · '), updatedBy: user.id, updatedAt: now }); withdrawn++; }
     x.result = lateEffect(it, x); x.status = 'applied'; x.appliedAt = now; x.decidedAt = now; x.decidedBy = user.id;
     const sk = store.get('skills', x.skillId);
     if (sk && ['Proposed', 'Official', 'TBD'].includes(sk.status || 'Proposed')) {
       const to = skillClass(it, x.skillId, effAnswers(it, x.skillId)).class;
-      if ((sk.status || 'Proposed') !== to) { store.put('skills', x.skillId, { ...sk, status: to, updatedBy: user.id, updatedAt: now }); status = to; }
+      if ((sk.status || 'Proposed') !== to) { trailSkill(m, sk, 'status'); store.put('skills', x.skillId, { ...sk, status: to, updatedBy: user.id, updatedAt: now }); status = to; }
     }
     x.applied = { created, withdrawn, status };
     saveMeeting(m);
@@ -1552,6 +1601,7 @@ route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body 
     try {
       for (const id of it.queue) {
         const sk = store.get('skills', id); if (!sk) continue; const p = it.posts[id];
+        trailSkill(m, sk, 'officials');
         store.put('skills', id, { ...sk, officials: { jc: p.jc, ce: p.ce, dce: p.dce, meeting: m.id, item: it.id, at: now }, updatedBy: user.id, updatedAt: now });
       }
       it.recorded = { at: now, by: user.id, adoption: ad.id }; it.current = null; it.status = 'closed'; it.closedAt = it.closedAt || now;

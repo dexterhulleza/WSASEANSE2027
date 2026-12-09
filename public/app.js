@@ -2129,13 +2129,15 @@
       const rec = m.records || {}, csv = `/api/export/meeting-${mid}.csv`, nAd = m.agenda.filter((x) => x.adoptionOf).length;
       const html = `<p>The meeting keeps its title, date, venue, settings and its ${m.agenda.length - nAd} agenda item${m.agenda.length - nAd === 1 ? "" : "s"}, and goes back to <b>upcoming</b> with nothing recorded:</p>
         <ul style="margin:0 0 8px 18px;padding:0"><li>attendance and the roll call</li><li>votes, remarks and decisions</li><li>registration round answers and late changes (the list of skills is rebuilt)</li><li>skill officials draws and choices</li>${nAd ? `<li>the ${nAd} adoption item${nAd === 1 ? "" : "s"} (added again from the round or officials item)</li>` : ""}</ul>
-        <p>Entries, skill statuses and officials the meeting already created <b>stay in the registry</b>. This cannot be undone.</p>
-        ${rec.any ? `<p><b>This meeting has a record:</b> ${esc(rec.text)}.</p><p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>` : ""}`;
+        <p>Whatever the meeting wrote to the registry is <b>taken back</b>: the Provisional entries it created are deleted (with any names or files added to them since), entries it withdrew or moved are put back as they were, skill statuses (Official, TBD) go back to what they were before the meeting, and the Jury Chairperson, Chief Expert and Deputy it recorded are removed from the skills. Only the agenda remains. The change log keeps a note of the reset. This cannot be undone.</p>
+        ${rec.effects ? `<p><b>Taken back from the registry:</b> ${esc(rec.effects)}.</p>` : ""}
+        ${rec.any || rec.effects ? `${rec.any ? `<p><b>This meeting has a record:</b> ${esc(rec.text)}.</p>` : ""}<p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>` : ""}`;
+      const must = rec.any || !!rec.effects;
       const ok = await ask({ title: `Reset “${m.title}”?`, html, ok: "Reset meeting", danger: true,
-        ...(rec.any ? { input: { label: `Type the meeting title to confirm: ${m.title}`, required: "Type the meeting title.", match: m.title.trim(), mismatch: "The title does not match." } } : {}) });
+        ...(must ? { input: { label: `Type the meeting title to confirm: ${m.title}`, required: "Type the meeting title.", match: m.title.trim(), mismatch: "The title does not match." } } : {}) });
       if (!ok) return;
-      const r = await api("POST", `/api/meetings/${mid}/reset`, rec.any ? { confirm: ok } : {}, "");
-      if (r) { toast(`Meeting reset: ${r.kept} agenda item${r.kept === 1 ? "" : "s"} kept, nothing recorded`); M.tab = "agenda"; render(true); }
+      const r = await api("POST", `/api/meetings/${mid}/reset`, must ? { confirm: ok } : {}, "");
+      if (r) { toast(`Meeting reset: ${r.kept} agenda item${r.kept === 1 ? "" : "s"} kept, nothing recorded${r.undone ? `; taken back: ${r.undone}` : ""}`); M.tab = "agenda"; render(true); }
     }
     else if (a === "m-delete") {
       if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before deleting it. Closing ends any open vote and the roll call.", ok: "Close meeting", danger: false })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }

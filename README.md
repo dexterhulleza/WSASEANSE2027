@@ -41,12 +41,13 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 
 Only one meeting can be in session at a time.
 
-**Resetting a meeting.** **Reset meeting data** in the meeting's ⋯ menu clears everything recorded, for example after a rehearsal. It keeps the meeting's title, date, venue, settings and agenda, and takes the meeting back to *upcoming*.
-- **Cleared:** attendance, votes, remarks, decisions, registration answers and late changes (the list of skills is rebuilt), and skill officials draws.
+**Resetting a meeting.** **Reset meeting data** in the meeting's ⋯ menu clears everything recorded, for example after a rehearsal. **Only the agenda remains**: the meeting keeps its title, date, venue, settings and agenda items, and goes back to *upcoming*.
+- **Cleared in the meeting:** attendance and representatives, votes, remarks, decisions, the notice, registration answers and late changes (the list of skills is rebuilt), and skill officials draws and choices.
 - **Removed:** the adoption items. They are added again from the round or officials item.
-- **Kept:** entries, skill statuses and officials that the meeting already created stay in the registry.
-- **Confirmation:** the same as for deleting. The meeting must be closed first, and if it has a record, you are offered the CSV and must type its title.
-- **Log:** the reset is noted in the change log.
+- **Taken back from the registry:** the Provisional entries the meeting created (by the round or a late change) are deleted, with any names or files added to them since; entries it withdrew or moved to Provisional are put back as they were; skill statuses it set (Official, TBD) go back to what they were before the meeting; and the Jury Chairperson, Chief Expert and Deputy it recorded are removed from the skills.
+- **Confirmation:** the dialog lists what will be cleared and taken back. The meeting must be closed first, and if it has a record, you are offered the CSV and must type its title.
+- **Log:** the reset, with what was taken back, is noted in the change log.
+- **Meetings reset before this version:** reset them again to remove the officials and entries they left. Skill statuses they set can't be traced any more; change them in the skill's *Edit* form if needed.
 
 **Deleting a meeting.** Use **Delete meeting** in the meeting's ⋯ menu. Any meeting can be deleted, but not while it is in session: close it first (the dialog offers to). An upcoming meeting with nothing recorded is deleted after one confirmation. A meeting with a record (votes, decisions, attendance, registration answers or an officials draw) shows what will be lost and a link to download the minutes (CSV), and the meeting's title must be typed to confirm. Entries, skill statuses and officials that the meeting already created stay in the registry. The deletion, with what the meeting held, is noted in the change log.
 
