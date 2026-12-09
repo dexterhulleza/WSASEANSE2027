@@ -58,6 +58,9 @@
   const isHost = (c) => (S.settings.hostCountries || []).includes(c);
   const skillById = (id) => S.skills.find((s) => s.id === id);
   const canEditSkill = (sk) => S.isCentral || (member() && member().country === sk.host && isHost(sk.host));
+  // Withdrawn by the host, or the country is no longer a host: the skill can be deleted.
+  const canDeleteSkill = (sk) => (sk.status === "Withdrawn" || !isHost(sk.host)) && (S.isCentral || !!(member() && member().country === sk.host));
+  const formerHostPill = (sk) => (isHost(sk.host) ? "" : ` <span class="pill bad" title="${esc(countryName(sk.host))} is no longer a host country">Not a host</span>`);
   const canEditEntry = (e) => S.isCentral || (member() && member().country === e.country);
   const canSeeEntry = (e) => { if (S.isCentral) return true; const m = member(); if (!m) return false; const sk = skillById(e.skillId); return e.country === m.country || (sk && sk.host === m.country); };
   const canDecide = (e) => { if (S.isCentral) return true; const m = member(); const sk = skillById(e.skillId); return !!(m && sk && m.country === sk.host && isHost(sk.host)); };
@@ -231,7 +234,7 @@
         <td class="num">${seeEntries ? `${d.n}<span class="sub">${d.countries} countr${d.countries === 1 ? "y" : "ies"}</span>` : "<span class='muted'>—</span>"}</td>
         <td>${seeEntries ? meter(d) + (d.left !== null ? `<span class="sub num">${d.left >= 0 ? d.left + " left" : -d.left + " over"}</span>` : "") : "<span class='muted'>—</span>"}</td>
         <td>${seeEntries ? `<span class="pill ${d.cls}">${esc(d.label)}</span>` : "<span class='muted'>—</span>"}</td>
-        <td>${statusPill(s.status)}</td></tr>`; }).join("")}
+        <td>${statusPill(s.status)}${formerHostPill(s)}</td></tr>`; }).join("")}
       </tbody></table></div>`;
   }
   function viewSkills() {
@@ -289,10 +292,11 @@
     const ents = S.entries.filter((e) => e.skillId === sk.id && canSeeEntry(e));
     const others = Math.max(0, ((S.stats[sk.id] || {}).n || 0) - ents.filter(isActive).length);
     const canAdd = canAddEntries() && sk.open !== false && sk.status !== "Withdrawn";
-    openModal(`<div class="sheet-head"><div><span class="host">${esc(sk.host)}</span> ${statusPill(sk.status)}<h2 style="margin-top:6px">${esc(sk.name)}</h2><span style="color:var(--band-muted)">${esc(countryName(sk.host))}${sk.city ? " · " + esc(sk.city) : ""}</span></div>
+    openModal(`<div class="sheet-head"><div><span class="host">${esc(sk.host)}</span> ${statusPill(sk.status)}${formerHostPill(sk)}<h2 style="margin-top:6px">${esc(sk.name)}</h2><span style="color:var(--band-muted)">${esc(countryName(sk.host))}${sk.city ? " · " + esc(sk.city) : ""}</span></div>
       <button class="x" data-act="close">Close</button></div>
       <div class="sheet-body">
-        <div class="panel"><div class="panel-head"><h3>Details</h3>${editable ? `<button class="btn small" data-act="edit-skill" data-id="${esc(sk.id)}">Edit skill</button>` : ""}</div>
+        <div class="panel"><div class="panel-head"><h3>Details</h3><div style="display:flex;gap:6px;flex-wrap:wrap">${editable && isHost(sk.host) ? `<button class="btn small" data-act="edit-skill" data-id="${esc(sk.id)}">Edit skill</button>` : ""}${canDeleteSkill(sk) ? `<button class="btn small danger" data-act="del-skill" data-id="${esc(sk.id)}" data-sure-label="${S.isCentral && (S.stats[sk.id] || {}).n ? `Confirm: delete skill and ${(S.stats[sk.id] || {}).n} entr${(S.stats[sk.id] || {}).n === 1 ? "y" : "ies"}` : "Confirm delete"}">Delete skill</button>` : ""}</div></div>
+        ${!isHost(sk.host) ? `<div class="note warn">${esc(countryName(sk.host))} is no longer a host country, so this skill can't be edited. ${S.isCentral ? "Delete it, or tick the country again under Host countries to keep it." : ""}</div>` : sk.status === "Withdrawn" && canDeleteSkill(sk) ? `<div class="note">This skill is withdrawn. It can be deleted${S.isCentral ? " together with its entries and documents" : " if no country has entered it"}.</div>` : ""}
         <dl class="facts">
           <dt>Type</dt><dd>${esc(sk.type || "Individual")}${sk.type === "Team" && sk.teamSize ? ` · ${esc(sk.teamSize)} per team` : ""}</dd>
           <dt>Venue</dt><dd>${esc(sk.venue) || "<span class='muted'>TBC</span>"}${sk.city ? ", " + esc(sk.city) : ""}</dd>
@@ -405,6 +409,17 @@
   }
 
   /* ---- Central ---- */
+  function formerHostsPanel() {
+    const former = [...new Set(S.skills.filter((sk) => !isHost(sk.host)).map((sk) => sk.host))].sort();
+    if (!former.length) return "";
+    return `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>Skills of countries no longer hosting</h2></div>
+      <p class="muted" style="margin:0">These countries were unticked under Host countries but still have skills. The skills can't be edited. Delete them (with their entries and documents), or tick the country again to keep them.</p>
+      <div class="tablebox"><table><thead><tr><th>Country</th><th>Skills</th><th class="num">Active entries</th><th></th></tr></thead><tbody>
+      ${former.map((c) => { const list = S.skills.filter((sk) => sk.host === c); const n = list.reduce((t, sk) => t + ((S.stats[sk.id] || {}).n || 0), 0);
+        return `<tr><td><span class="host">${esc(c)}</span> ${esc(countryName(c))}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">${list.map((sk) => `<button class="chip" data-act="open-skill" data-id="${esc(sk.id)}">${esc(sk.name)}</button>`).join("")}</div></td><td class="num">${n}</td>
+        <td style="white-space:nowrap"><button class="btn small danger" data-act="del-host-skills" data-id="${esc(c)}" data-sure-label="Confirm: delete ${list.length} skill${list.length === 1 ? "" : "s"}${n ? ` and ${n} entr${n === 1 ? "y" : "ies"}` : ""}">Delete ${list.length} skill${list.length === 1 ? "" : "s"}</button></td></tr>`; }).join("")}
+      </tbody></table></div></div>`;
+  }
   function viewCentral() {
     const live = [...S.skills].sort((a, b) => (a.host || "").localeCompare(b.host || "") || (a.name || "").localeCompare(b.name || ""));
     const pendingUsers = S.users.filter((u) => u.status === "pending");
@@ -412,6 +427,7 @@
     const entries = [...S.entries].sort((a, b) => ((skillById(a.skillId) || {}).name || "").localeCompare((skillById(b.skillId) || {}).name || "") || a.country.localeCompare(b.country));
     return `<div class="pagehead"><div><h1>Central Secretariat</h1><p class="muted">Settings, accounts, demand vs capacity, entry decisions and the activity log.</p></div>
       <div class="filters"><a class="btn" href="/api/export/entries.csv">Export entries</a><a class="btn" href="/api/export/delegates.csv">Export delegations</a><a class="btn" href="/api/export/skills.csv">Export skills</a></div></div>
+      ${formerHostsPanel()}
       <div class="grid2">
         <div class="panel"><h2>Settings</h2>
           <form class="f" data-form="settings"><div class="frow">
@@ -440,7 +456,7 @@
       </div>
       <div class="panel"><div class="panel-head"><h2>Demand vs capacity</h2><span class="muted">Active entries exclude Withdrawn and Reserve</span></div>
         ${live.length ? `<div class="tablebox"><table><thead><tr><th>Host</th><th>Skill</th><th class="num">Min</th><th class="num">Max</th><th class="num">Entries</th><th class="num">Countries</th><th class="num">Accepted</th><th>Demand</th><th>Rule to apply</th><th>Status</th></tr></thead><tbody>
-          ${live.map((s) => { const d = demand(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
+          ${live.map((s) => { const d = demand(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${formerHostPill(s)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
           </tbody></table></div>` : `<div class="empty">No skills yet.</div>`}</div>
       <div class="panel"><div class="panel-head"><h2>Entry decisions</h2><span class="muted">Set each entry's decision; edit an entry to change its stage</span></div>
         ${entries.length ? entryTable(entries, { showSkill: true, decide: true }) : `<div class="empty">No entries yet. Country Secretariats add them from their entries page.</div>`}</div>
@@ -1092,6 +1108,8 @@
     else if (a === "f-host") { S.filter.host = t.dataset.v; render(true); }
     else if (a === "add-skill") skillForm(null);
     else if (a === "edit-skill") skillForm(skillById(id));
+    else if (a === "del-skill") { if (!confirmOnce(t.dataset.sureLabel || "Confirm delete")) return; if (await api("DELETE", `/api/skills/${encodeURIComponent(id)}`, undefined, "Skill deleted")) closeModal(); }
+    else if (a === "del-host-skills") { if (!confirmOnce(t.dataset.sureLabel || "Confirm delete")) return; await api("DELETE", `/api/hosts/${encodeURIComponent(id)}/skills`, undefined, "Skills deleted"); }
     else if (a === "add-entry") { if (!canAddEntries()) { toast(currentStage() ? "Your account can't add entries yet." : "Registration is closed."); return; } entryForm(null, t.dataset.skill); }
     else if (a === "edit-entry") entryForm(S.entries.find((x) => x.id === id));
     else if (a === "entry-docs") entryDocsSheet(id);

@@ -461,6 +461,48 @@ route('PUT', '/api/skills/:id', ({ user, params, body }) => {
   return { ok: true, note: d.c1 && d.c3 && dayDiff(d.c1, d.c3) !== 2 ? 'C1 to C3 is usually three consecutive days.' : '' };
 });
 
+/* A skill can be deleted once its host declines it (status Withdrawn) or the
+   country is no longer a host. Central may delete it with its entries and
+   files; the host country may delete its own withdrawn skill if nobody entered. */
+const skillDeletable = (sk, st) => sk.status === 'Withdrawn' || !isHostCountry(sk.host, st);
+function deleteSkill(sk) {
+  const ents = store.all('entries').filter((e) => e.skillId === sk.id);
+  const files = db.prepare("SELECT id FROM files WHERE (scope = 'skill' AND target = ?)" + (ents.length ? ` OR (scope = 'entry' AND target IN (${ents.map(() => '?').join(',')}))` : '')).all(sk.id, ...ents.map((e) => e.id));
+  db.exec('BEGIN');
+  try {
+    for (const e of ents) store.del('entries', e.id);
+    for (const f of files) db.prepare('DELETE FROM files WHERE id = ?').run(f.id);
+    store.del('skills', sk.id);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
+  for (const f of files) fs.rmSync(path.join(UPLOAD_DIR, f.id), { force: true });
+  return { entries: ents.length, files: files.length };
+}
+const deletedNote = (n) => (n.entries || n.files ? ` · removed ${n.entries} entr${n.entries === 1 ? 'y' : 'ies'} and ${n.files} document${n.files === 1 ? '' : 's'}` : '');
+route('DELETE', '/api/skills/:id', ({ user, params }) => {
+  const st = getSettings(); const sk = store.get('skills', params.id); if (!sk) fail(404, 'Skill not found.');
+  if (!skillDeletable(sk, st)) fail(400, 'Only a withdrawn skill, or a skill of a country that is no longer a host, can be deleted. Set the status to Withdrawn first.');
+  if (!isCentral(user)) {
+    if (!(isCountry(user) && user.country === sk.host)) fail(403, "You can only delete your own country's skills.");
+    if (store.all('entries').some((e) => e.skillId === sk.id)) fail(400, 'Countries have entries in this skill. Ask the Central Secretariat to delete it.');
+  }
+  const n = deleteSkill(sk);
+  changed(user, asOf(user, sk.host), 'Deleted skill', `${sk.host} · ${sk.name}${isHostCountry(sk.host, st) ? '' : ' (no longer a host)'}${deletedNote(n)}`);
+  return { ok: true, ...n };
+});
+route('DELETE', '/api/hosts/:c/skills', ({ user, params }) => {
+  if (!isCentral(user)) fail(403, 'Only the Central Secretariat can do this.');
+  const st = getSettings(), c = params.c;
+  if (!COUNTRIES[c]) fail(404, 'Unknown country.');
+  if (isHostCountry(c, st)) fail(400, `${COUNTRIES[c]} is still a host country. Untick it under Host countries first, or delete withdrawn skills one by one.`);
+  const list = store.all('skills').filter((sk) => sk.host === c);
+  if (!list.length) fail(400, `${COUNTRIES[c]} has no skills.`);
+  const n = { entries: 0, files: 0 };
+  for (const sk of list) { const r = deleteSkill(sk); n.entries += r.entries; n.files += r.files; }
+  changed(user, asOf(user, c), 'Deleted skills of former host', `${c} · ${list.length} skill${list.length === 1 ? '' : 's'}: ${list.map((sk) => sk.name).join(', ')}${deletedNote(n)}`);
+  return { ok: true, skills: list.length, ...n };
+});
+
 /* ================================================================== HOSTS */
 route('PUT', '/api/hosts/:c', ({ user, params, body }) => {
   const st = getSettings(), c = params.c;

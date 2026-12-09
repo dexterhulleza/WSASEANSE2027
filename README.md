@@ -6,6 +6,7 @@ A web registry for the Central, Host and Country Secretariats:
 - **Entries**: Country Secretariats register competitors or teams in any skill, only while a registration stage (Interest, Provisional, Definitive) is open. The stage is set by the schedule, never chosen by hand.
 - **Delegations**: each country registers its Official Delegate, Technical Delegate, Technical Delegate Assistants, Team Leaders and any extra roles, within the places the Central Secretariat allows.
 - **Host desk**: host countries manage their skills, host information and documents, and record a decision on every entry they receive.
+- **Deleting skills**: a skill can be deleted once its host declines it (status *Withdrawn*) or the country is unticked under Host countries. The host country can delete its own withdrawn skill while no country has entered it; the Central Secretariat can delete it together with its entries and documents. The Central tab lists countries that are no longer hosts but still have skills, with one button to delete all of them. Skills of a former host can't be edited; tick the country again to keep them. Every deletion is in the activity log.
 - **Meetings**: Organizing Committee meetings with a roll call, voting on each agenda item (Approve / Abstain / Disapprove, or Accept / Abstain / Do not accept) with remarks, the Committee's decisions, a projector view and CSV minutes. See [Meetings](#meetings).
 - **Central**: registration periods, host countries, roles and places, accounts, the event logo, demand vs capacity, entry decisions, CSV exports and an activity log.
 
@@ -149,7 +150,7 @@ The registry holds names and contact details of competitors (some may be under 1
 
 ```bash
 npm start      # http://localhost:3000 (set COOKIE_SECURE=false, ADMIN_EMAIL, ADMIN_PASSWORD)
-npm test       # end-to-end checks of the permission, registration and meeting rules
+npm test       # end-to-end checks of the permission, registration, meeting and skill-deletion rules
 ```
 
 Requires Node.js 22.13 or later. No `npm install` needed.
