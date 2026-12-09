@@ -866,6 +866,31 @@ route('POST', '/api/meetings/:id/attendance/:c', ({ user, params, body }) => {
   changed(user, asOf(user, c), present ? 'Marked present' : 'Marked absent', `${m.title} · ${COUNTRIES[c]}`);
   return { ok: true };
 });
+/* Reset a meeting: it keeps its title, date, venue, settings and agenda, and goes back
+   to "upcoming" with nothing recorded: no attendance, votes, decisions, registration
+   answers, late changes or officials draws. The items that put a round or the officials
+   to the members are removed (they are added again from the round). What the meeting
+   already wrote to the registry (entries, skill statuses, recorded officials) stays. */
+route('POST', '/api/meetings/:id/reset', ({ user, params, body }) => {
+  needCentral(user);
+  const m = getMeeting(params.id);
+  if (m.status === 'live') fail(409, 'The meeting is in session. Close it before resetting it.');
+  const rec = meetingRecords(m);
+  if (rec.any && str(body.confirm, 200) !== m.title.trim()) fail(409, `This meeting has a record (${rec.text}). Type its title to confirm the reset.`);
+  const st = getSettings(), fresh = { status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {} };
+  const before = m.agenda.length;
+  m.agenda = m.agenda.filter((a) => !a.adoptionOf).map((a) => {
+    const base = { id: a.id, title: a.title, description: a.description || '', choiceSet: a.choiceSet, labels: a.labels || null, remarksRule: a.remarksRule, ...fresh };
+    if (a.kind === 'registration') return { ...base, kind: 'registration', ...newRound(st) };
+    if (a.kind === 'officials') return { ...base, kind: 'officials', ...newOfficials(st), neutral: a.neutral !== false };
+    return base;
+  });
+  Object.assign(m, { status: 'upcoming', attendance: {}, attendanceOpen: false, notice: '' });
+  saveMeeting(m);
+  const removed = before - m.agenda.length;
+  changed(user, 'CENTRAL', 'Reset meeting', `${m.title} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'} kept${removed ? `, ${removed} adoption item${removed === 1 ? '' : 's'} removed` : ''}${rec.any ? ` · cleared ${rec.text}` : ''}`);
+  return { ok: true, kept: m.agenda.length, removed };
+});
 route('POST', '/api/meetings/:id/attendance-reset', ({ user, params }) => {
   needCentral(user);
   const m = getMeeting(params.id);
