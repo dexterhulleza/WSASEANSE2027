@@ -366,6 +366,33 @@ img.flag.sm { width: 36px; height: 24px; } img.flag.lg { width: 48px; height: 32
 .mx .c.j { background: var(--good-soft); color: var(--good); } .mx .c.n { color: #9aa4b2; } .mx .c.t { background: var(--accent-soft); color: var(--band); } .mx .c.q { color: #c4cbd6; }
 .mx tr.sec td { background: var(--surface-2); font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); text-align: left; }
 .sector-tag { font-size: 12px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
+.projector .ptop { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.projector .pchips { display: flex; gap: 6px; background: rgba(255,255,255,.08); border-radius: 12px; padding: 4px; }
+.projector .pchips button { border: 0; background: none; color: #fff; font: inherit; font-size: 17px; font-weight: 700; padding: 8px 16px; border-radius: 9px; cursor: pointer; opacity: .7; }
+.projector .pchips button[aria-pressed="true"] { background: #fff; color: #0b1730; opacity: 1; }
+.projector .big.four { grid-template-columns: repeat(4, 1fr); gap: 16px; } .projector .big.four .box { padding: 16px 22px; display: flex; align-items: baseline; gap: 14px; } .projector .big.four .n { font-size: 56px; } .projector .big.four .l { margin: 0; }
+.projector .box.tbd { border-color: rgba(250,204,21,.5); } .projector .box.tbd .n { color: #facc15; }
+.projector .prule { font-size: 17px; opacity: .75; margin-top: -8px; }
+.projector .psum { columns: 2 560px; column-gap: 28px; }
+.projector .psum section { break-inside: avoid; margin-bottom: 18px; }
+.projector .psum h3 { font-size: 15px; text-transform: uppercase; letter-spacing: 1px; opacity: .65; margin: 0 0 8px; }
+.projector .ps { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 150px 92px; gap: 12px; align-items: center; padding: 9px 12px; border-radius: 10px; background: rgba(255,255,255,.05); margin-bottom: 6px; border-left: 4px solid #4ade80; }
+.projector .ps.tbd { border-left: 4px dashed #facc15; }
+.projector .ps .nm { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; } .projector .ps .nm b { font-size: 18px; }
+.projector .ps small { font-size: 13px; opacity: .7; }
+.projector .ps .fl { display: flex; flex-wrap: wrap; gap: 4px; } .projector .ps .fl img.flag.sm { width: 27px; height: 18px; } .projector .ps .fl .cc { min-width: 27px; height: 18px; font-size: 10px; padding: 0 3px; }
+.projector .ps .none { font-size: 14px; opacity: .6; }
+.projector .ps .num { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; } .projector .ps .num b { font-size: 24px; }
+.projector .ps .badge { justify-self: end; font-size: 14px; font-weight: 800; padding: 4px 10px; border-radius: 99px; background: rgba(74,222,128,.18); color: #4ade80; }
+.projector .ps.tbd .badge { background: rgba(250,204,21,.16); color: #facc15; }
+.projector .pcty { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 14px; }
+.projector .pc { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+.projector .pc .pw { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .projector .pc .pw b { font-size: 20px; } .projector .pc .pw > span { font-size: 15px; opacity: .75; }
+.projector .pc .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.projector .pc .chips i { font-style: normal; font-size: 14px; padding: 3px 9px; border-radius: 99px; background: rgba(74,222,128,.16); border: 1px solid rgba(74,222,128,.4); }
+.projector .pc .chips i.tbd { background: rgba(250,204,21,.08); border: 1px dashed rgba(250,204,21,.6); }
+.projector .pc .chips em { font-style: normal; font-weight: 800; opacity: .8; }
+@media (max-width: 900px) { .projector .big.four { grid-template-columns: repeat(2, 1fr); } .projector .ps { grid-template-columns: minmax(0, 1fr) 60px 80px; } .projector .ps .fl { display: none; } }
 .projector .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 20px; opacity: .85; }
 .projector .meta span { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; padding: 6px 12px; }
 .projector .rg.join { background: rgba(22,163,74,.2); border-color: rgba(74,222,128,.45); } .projector .rg.nj { opacity: .55; } .projector .rg.abs { opacity: .3; }

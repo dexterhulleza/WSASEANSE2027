@@ -776,7 +776,7 @@
   const M_REMARKS = { optional: "Optional", required_dissent: "Required when abstaining or voting against", off: "No remarks" };
   const M_SETS = { approve: { label: "Approve / Abstain / Disapprove", options: { yes: "Approve", abstain: "Abstain", no: "Disapprove" } },
     accept: { label: "Accept / Abstain / Do not accept", options: { yes: "Accept", abstain: "Abstain", no: "Do not accept" } }, none: { label: "For information (no vote)", options: {} } };
-  const M = { drafts: {}, rdrafts: {}, roundId: null, rgroup: "",  open: new Set(), editing: {}, tab: "attendance", id: null, preview: null, previewCode: "", lastOpen: undefined };
+  const M = { drafts: {}, rdrafts: {}, roundId: null, rgroup: "", pgroup: "skill", open: new Set(), editing: {}, tab: "attendance", id: null, preview: null, previewCode: "", lastOpen: undefined };
   const liveMeeting = () => S.meetings.find((m) => m.status === "live") || null;
   const canMeet = () => !!(S.me && S.me.status === "active" && (S.isCentral || member()));
   const mTime = (t) => (t ? `${String(new Date(t).getHours()).padStart(2, "0")}:${String(new Date(t).getMinutes()).padStart(2, "0")}` : "");
@@ -1274,6 +1274,7 @@
   /* projector */
   function viewProjectorRound(m, a, head) {
     const cur = a.current;
+    if (!cur && (a.queue || []).length && rCalled(a) === a.queue.length) return viewProjectorSummary(m, a, head);
     if (!cur) return `<div class="projector">${head}<div><div class="sub">Provisional registration round · ${rCalled(a)} of ${(a.queue || []).length} skills called</div><h1>Waiting for the Chair to call the next skill</h1></div></div>`;
     const sk = rSkill(cur), s = rSum(a, cur), r = a.rounds[cur];
     const tiles = COUNTRIES.map(([c, n]) => { const x = (r.answers || {})[c], at = m.attendance[c] || {};
@@ -1286,6 +1287,41 @@
       ${rCap(sk, s.entries)}
       <div class="rgrid">${tiles}</div></div>`;
   }
+  /* Projector summary: shown once every skill in the round has been called, until the members vote on it. */
+  function viewProjectorSummary(m, a, head) {
+    const res = rResults(a), T = rTotals(res), rule = res.rule || ruleNow();
+    const checks = Object.fromEntries(res.queue.map((id) => [id, rCheckOf(res, id)]));
+    const nOff = res.queue.filter((id) => checks[id].ok).length;
+    const group = M.pgroup === "country" ? "country" : "skill";
+    const joinOf = (id) => Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
+    const competitors = (id) => { const sk = rSkill(id); return joinOf(id).reduce((t, [, x]) => t + (rTeam(sk) ? x.count * (Number(sk.teamSize) || 1) : x.count), 0); };
+    const state = a.confirmed ? "Entries created" : a.adoptionId ? "Put to the members for adoption" : a.status === "closed" ? "Calling finished" : "All skills called";
+    let body;
+    if (group === "skill") {
+      const bySector = [];
+      for (const id of res.queue) { const sec = rSkill(id).sector || "No sector"; let g = bySector.find((x) => x[0] === sec); if (!g) bySector.push(g = [sec, []]); g[1].push(id); }
+      body = `<div class="psum">${bySector.map(([sec, ids]) => `<section><h3>${esc(sec)}</h3>${ids.map((id) => { const sk = rSkill(id), j = joinOf(id), c = checks[id];
+        return `<div class="ps ${c.ok ? "ok" : "tbd"}"><div class="nm"><b>${esc(sk.name)}</b><small>${esc(sk.host)}${rTeam(sk) ? " · team" : ""}</small></div>
+          <div class="fl">${j.map(([cc]) => flagImg(cc, "sm")).join("") || `<span class="none">No country joined</span>`}</div>
+          <div class="num"><b>${competitors(id)}</b><small>competitor${competitors(id) === 1 ? "" : "s"} · ${j.length} ${j.length === 1 ? "country" : "countries"}</small></div>
+          <span class="badge">${c.ok ? "Official" : "TBD"}</span></div>`; }).join("")}</section>`).join("")}</div>`;
+    } else {
+      const rows = COUNTRIES.map(([cc, n]) => { const ids = res.queue.filter((id) => ((res.answers[id] || {})[cc] || {}).join);
+        const comp = ids.reduce((t, id) => { const sk = rSkill(id), x = res.answers[id][cc]; return t + (rTeam(sk) ? x.count * (Number(sk.teamSize) || 1) : x.count); }, 0);
+        return [cc, n, ids, comp]; }).filter(([, , ids]) => ids.length);
+      body = `<div class="pcty">${rows.map(([cc, n, ids, comp]) => `<div class="pc">${flagImg(cc, "pj")}<div class="pw"><b>${esc(n)}</b><span>${ids.length} skill${ids.length === 1 ? "" : "s"} · ${comp} competitor${comp === 1 ? "" : "s"}</span>
+        <div class="chips">${ids.map((id) => { const sk = rSkill(id), x = res.answers[id][cc]; return `<i class="${checks[id].ok ? "" : "tbd"}">${esc(sk.name)}${rTeam(sk) ? "" : ` <em>${x.count}</em>`}</i>`; }).join("")}</div></div></div>`).join("") || `<div class="sub">No country joined a skill.</div>`}</div>`;
+    }
+    return `<div class="projector">${head}
+      <div class="ptop"><div><div class="sub">Provisional registration round · ${state}</div><h1>Summary of provisional registration</h1></div><span class="spacer"></span>
+        <div class="pchips">${[["skill", "By skill"], ["country", "By country"]].map(([k, l]) => `<button data-act="m-pgroup" data-id="${k}" aria-pressed="${group === k}">${l}</button>`).join("")}</div></div>
+      <div class="big four"><div class="box yes"><div class="n">${nOff}</div><div class="l">Official Skills</div></div>
+        <div class="box tbd"><div class="n">${res.queue.length - nOff}</div><div class="l">TBD</div></div>
+        <div class="box"><div class="n">${T.countries}</div><div class="l">countries joining</div></div>
+        <div class="box"><div class="n">${T.competitors}</div><div class="l">competitors${T.entries !== T.competitors ? ` · ${T.entries} entries` : ""}</div></div></div>
+      <div class="prule">General rule: an Official Skill has ${esc(ruleText(rule))}. Skills below it are TBD.</div>
+      ${body}</div>`;
+  }
   function viewProjector() {
     const m = S.isCentral ? (liveMeeting() || mSelected()) : null;
     if (!m) return `<div class="empty">No meeting to show.</div>`;
@@ -1295,6 +1331,8 @@
       <span class="spacer"></span><div style="text-align:right"><div style="font-size:34px;font-weight:800">${m.present}/${m.total}</div><div class="sub" style="font-size:15px">present · quorum ${m.quorumMet ? "met" : "not met"}</div></div>
       <a class="exit" href="#meetings" style="margin-left:14px;text-decoration:none">Exit</a></div>`;
     if (isRound(a)) return viewProjectorRound(m, a, head);
+    const lastClosed = [...m.agenda].filter((x) => x.status === "closed" && x.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0];
+    if (!m.agenda.some((x) => x.status === "open") && isRound(lastClosed) && rCalled(lastClosed) === (lastClosed.queue || []).length) return viewProjectorSummary(m, lastClosed, head);
     if (!a) return `<div class="projector">${head}<div><div class="sub">Roll call</div><h1>${m.attendanceOpen ? "Delegations, please confirm your attendance" : "Waiting for the next agenda item"}</h1></div>
       <div class="rgrid">${COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
         return `<div class="rg ${at.present ? "present" : "absent"}">${flagImg(c, "pj")}<div class="pw"><b>${esc(n)}</b>${at.delegate ? `<span class="rep">${esc(at.delegate)}</span>` : ""}${at.position ? `<span class="pos">${esc(at.position)}</span>` : ""}<span class="st">${at.present ? "✓ Present" : "Not checked in"}</span></div></div>`; }).join("")}</div></div>`;
@@ -1357,6 +1395,7 @@
     else if (a === "m-tab") { M.tab = id; render(true); if (id === "country") mLoadPreview(); }
     else if (a === "m-round-new") { const r = await api("POST", `/api/meetings/${mid}/agenda`, { kind: "registration" }, "Registration round added"); if (r) { M.roundId = r.id; M.tab = "round"; render(true); } }
     else if (a === "m-rgroup") { M.rgroup = id; render(true); }
+    else if (a === "m-pgroup") { M.pgroup = id; render(true); }
     else if (a === "m-round-adopt") { const it = rItem(m); const r = await api("POST", `${iurl(it.id)}/adoption`, {}, "Put to the members for adoption"); if (r) render(true); }
     else if (a === "m-round-pick") { M.roundId = id; M.tab = "round"; render(true); }
     else if (a === "m-round-open") { const it = rItem(m); await api("POST", `${iurl(it.id)}/round`, { action: "open", skillId: id }); }
