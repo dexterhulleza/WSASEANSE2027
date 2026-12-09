@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skills Registry — Country Secretariat Manual</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  :root { --navy: #0b2a6f; --blue: #1450c8; --ink: #1b2333; --muted: #5b6577; --line: #dfe4ee; --soft: #f3f6fb; --good: #127a3a; --warn: #9a5b00; }
+  * { box-sizing: border-box; }
+  body { font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  h1, h2, h3, h4 { color: var(--navy); line-height: 1.25; }
+  h2 { font-size: 20pt; margin: 0 0 4mm; padding-top: 2mm; break-before: page; }
+  h2 .no { display: inline-block; min-width: 11mm; color: var(--blue); }
+  h3 { font-size: 13.5pt; margin: 7mm 0 2mm; break-after: avoid; }
+  h4 { font-size: 11pt; margin: 5mm 0 1.5mm; break-after: avoid; }
+  p { margin: 0 0 2.5mm; }
+  ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+  li { margin-bottom: 1mm; }
+  ol.steps { counter-reset: s; list-style: none; padding-left: 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding-left: 9mm; margin-bottom: 2mm; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 6mm; height: 6mm; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; font-size: 9pt; text-align: center; line-height: 6mm; }
+  b.ui { background: var(--soft); border: 1px solid var(--line); border-radius: 3px; padding: 0 1.2mm; font-weight: 600; white-space: nowrap; }
+  figure { margin: 3mm 0 5mm; break-inside: avoid; text-align: center; }
+  figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 2mm; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  figure.desk img { width: 100%; max-height: 118mm; object-fit: cover; object-position: top; }
+  figure.tall img { max-height: 175mm; }
+  figure.phone img { width: 52mm; }
+  figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
+  .row { display: flex; gap: 6mm; justify-content: center; align-items: flex-start; break-inside: avoid; }
+  .row figure { flex: 0 0 auto; margin-top: 0; }
+  .box { border-radius: 2mm; padding: 3mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; border-left: 1.5mm solid var(--blue); background: #eef3fd; }
+  .box.tip { border-color: var(--good); background: #ecf7f0; }
+  .box.warn { border-color: #d48b00; background: #fff6e5; }
+  .box > b:first-child { display: block; margin-bottom: 1mm; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 1.8mm 2.5mm; text-align: left; vertical-align: top; }
+  th { background: var(--soft); color: var(--navy); }
+  .who { display: inline-block; font-size: 8pt; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; border-radius: 10px; padding: .5mm 2.5mm; margin-right: 1mm; vertical-align: middle; }
+  .who.c { background: #e7eefc; color: var(--blue); } .who.h { background: #e9f6ee; color: var(--good); } .who.x { background: #fff0d9; color: var(--warn); }
+  /* cover */
+  .cover { height: 258mm; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(160deg, #0b2a6f, #1450c8); color: #fff; border-radius: 4mm; padding: 22mm 18mm; }
+  .cover h1 { color: #fff; font-size: 34pt; margin: 0 0 4mm; }
+  .cover .kicker { color: #ffd36b; font-weight: 700; letter-spacing: .08em; font-size: 10pt; text-transform: uppercase; }
+  .cover p { font-size: 13pt; opacity: .92; max-width: 140mm; }
+  .cover .meta { font-size: 10pt; opacity: .85; }
+  /* contents */
+  .toc { break-before: page; }
+  .toc h2 { break-before: avoid; }
+  .toc ol { list-style: none; padding: 0; columns: 1; }
+  .toc li { margin: 0 0 1.4mm; }
+  .toc .part { font-weight: 700; color: var(--navy); margin-top: 4mm; }
+  .toc a { color: var(--ink); text-decoration: none; }
+  .toc .sub { padding-left: 8mm; color: var(--muted); font-size: 9.5pt; }
+  .part-title { break-before: page; height: 240mm; display: flex; flex-direction: column; justify-content: center; }
+  .part-title .pk { color: var(--blue); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .part-title h1 { font-size: 30pt; margin: 2mm 0 4mm; }
+  .part-title p { font-size: 12pt; color: var(--muted); max-width: 150mm; }
+  .part-title + h2 { break-before: page; }
+  dl.gloss dt { font-weight: 700; color: var(--navy); margin-top: 2mm; }
+  dl.gloss dd { margin: 0 0 1mm 0; }
+  .q { font-weight: 700; color: var(--navy); margin-top: 3mm; break-after: avoid; }
+  @media screen { body { max-width: 210mm; margin: 0 auto; padding: 10mm; background: #fff; } h2 { margin-top: 14mm; } .part-title { height: auto; padding: 16mm 0; } .cover { height: auto; min-height: 200mm; } }
+</style>
+
+<style>
+  .cards3 { display: flex; gap: 8mm; justify-content: center; margin: 3mm 0 4mm; break-inside: avoid; }
+  .cards3 figure { margin: 0; }
+  .cards3 img { width: 34mm; border: none; box-shadow: none; }
+  .check { list-style: none; padding-left: 0; }
+  .check li { padding-left: 8mm; position: relative; margin-bottom: 1.8mm; }
+  .check li::before { content: ""; position: absolute; left: 0; top: .8mm; width: 4mm; height: 4mm; border: 1.6px solid var(--blue); border-radius: 1mm; }
+  .flow { display: flex; gap: 2mm; flex-wrap: wrap; margin: 2mm 0 5mm; break-inside: avoid; }
+  .flow span { background: var(--soft); border: 1px solid var(--line); border-radius: 2mm; padding: 1.5mm 3mm; font-weight: 600; color: var(--navy); font-size: 9.5pt; }
+  .flow i { align-self: center; color: var(--muted); font-style: normal; }
+  .script p { margin-bottom: 3mm; }
+  .script .sl { font-weight: 700; color: var(--blue); font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; display: block; }
+  .glance { width: 100%; }
+  .glance td:first-child { width: 32%; font-weight: 600; color: var(--navy); }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div>
+    <div class="kicker">WorldSkills ASEAN Special Edition 2027 · Skills Registry</div>
+    <h1>Country Secretariat<br>Manual</h1>
+    <p>How to take part in the Organizing Committee meeting: getting started, checking in, voting, the Provisional registration round and the skill officials. Plain steps, with pictures.</p>
+  </div>
+  <div class="meta">Edition 1 · December 2026<br>For the Country Secretariats of the member countries. Host countries do the same.<br>The pictures use sample data: names, numbers and dates on your screen will differ.</div>
+</section>
+
+<nav class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li class="part">Part A · Getting started</li>
+    <li><a href="#c1">1. The meeting at a glance</a></li>
+    <li><a href="#c2">2. Before the meeting: your checklist</a></li>
+    <li><a href="#c3">3. Signing in</a></li>
+    <li><a href="#c4">4. Finding your way around</a></li>
+    <li class="part">Part B · In the Organizing Committee meeting</li>
+    <li><a href="#c5">5. Opening the meeting on your device</a></li>
+    <li><a href="#c6">6. Roll call: confirm your attendance</a></li>
+    <li><a href="#c7">7. Voting with the cards</a></li>
+    <li><a href="#c8">8. The Provisional registration round</a></li>
+    <li><a href="#c9">9. Late changes</a></li>
+    <li><a href="#c10">10. Skill officials</a></li>
+    <li><a href="#c11">11. Standby, and if something goes wrong</a></li>
+    <li class="part">Part C · Help</li>
+    <li><a href="#c12">12. Questions and answers</a></li>
+    <li><a href="#c13">13. Words used in the meeting</a></li>
+    <li><a href="#c14">Appendix: the 3-minute briefing script</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ PART A -->
+<section class="part-title"><div class="pk">Part A</div><h1>Getting started</h1><p>What happens in the meeting, what to prepare, and how to sign in and move around the Skills Registry.</p></section>
+
+<h2 id="c1"><span class="no">1</span>The meeting at a glance</h2>
+<p>The Organizing Committee meeting is held in the room, and <b>everything you decide is recorded live on the Skills Registry</b>. You follow it on your laptop, tablet or phone. Your screen always shows <b>one thing at a time: what you need to do now</b>. When the Chair moves on, your screen changes by itself.</p>
+<p>The meeting usually goes in this order:</p>
+<div class="flow"><span>Roll call</span><i>→</i><span>Agenda items and votes</span><i>→</i><span>Provisional registration round</span><i>→</i><span>Adoption vote</span><i>→</i><span>Late changes</span><i>→</i><span>Skill officials</span><i>→</i><span>Adoption vote</span></div>
+<table class="glance">
+  <tr><th>Part of the meeting</th><th>What you do</th></tr>
+  <tr><td>Roll call</td><td>Confirm that your country is present. <a href="#c6">Section 6</a></td></tr>
+  <tr><td>Votes</td><td>Tap a green, yellow or red card, then submit. <a href="#c7">Section 7</a></td></tr>
+  <tr><td>Provisional registration round</td><td>For each skill: join (1 or 2 competitors) or not joining. <a href="#c8">Section 8</a></td></tr>
+  <tr><td>Late changes</td><td>Ask the Chair to change an answer after the round. <a href="#c9">Section 9</a></td></tr>
+  <tr><td>Skill officials</td><td>Follow the draw of the Jury Chairpersons; agree the Chief Expert and Deputy in the room. <a href="#c10">Section 10</a></td></tr>
+  <tr><td>Between items</td><td>Your screen shows Standby. Just wait. <a href="#c11">Section 11</a></td></tr>
+</table>
+<div class="box"><b>One country, one vote.</b> Your country may have more than one account, but it has only one vote and one answer per skill. If two of you tap, the last one counts. Agree beforehand who taps for your country.</div>
+
+<h2 id="c2"><span class="no">2</span>Before the meeting: your checklist</h2>
+<p>Do these a few days before the meeting. Each takes only minutes.</p>
+<ul class="check">
+  <li><b>You can sign in</b> with your own password (<a href="#c3">section 3</a>). If you forgot it, ask the Central Secretariat now, not on the day.</li>
+  <li><b>Your Technical Delegate is registered</b> in <b>Delegation</b>. Your Technical Delegate chairs the juries your country is drawn to chair (<a href="#c10">section 10</a>). Without one, those juries show "name to follow".</li>
+  <li><b>You know your plans for each skill</b>: which skills you will join and with how many competitors (1 or 2; a team skill is always 1 team). Look at the list in <b>Skills</b>.</li>
+  <li><b>You know who could be Chief Expert or Deputy</b> for the skills you join, in case the room proposes your country.</li>
+  <li><b>You have agreed who taps</b> for your country in the meeting.</li>
+  <li><b>Your device is charged</b> and connected to the meeting Wi-Fi. Bring a charger.</li>
+</ul>
+<figure class="desk tall"><img src="img/10-delegation.jpg" alt=""><figcaption>The Delegation page. Register your Technical Delegate here with <b>Add Technical Delegate</b>.</figcaption></figure>
+
+<h2 id="c3"><span class="no">3</span>Signing in</h2>
+<p>The Central Secretariat creates your account and gives you a <b>temporary password</b> privately. The system sends no email.</p>
+<ol class="steps">
+  <li>Open the registry address in your web browser (Chrome, Edge, Safari or Firefox).</li>
+  <li>Type your <b>email</b> and the <b>temporary password</b>, then press <b class="ui">Sign in</b>.</li>
+  <li>The first time, the registry asks you to choose your own password. Type the temporary password once, then your new password twice (at least 10 characters), and press <b class="ui">Change password</b>.</li>
+</ol>
+<figure class="desk"><img src="img/01-signin.jpg" alt=""><figcaption>The sign-in page.</figcaption></figure>
+<figure class="desk"><img src="img/02-first-password.jpg" alt=""><figcaption>The first time, you choose your own password.</figcaption></figure>
+<div class="box warn"><b>Forgot your password?</b> Ask the Central Secretariat for a new temporary password. You will choose your own again when you sign in.</div>
+
+<h2 id="c4"><span class="no">4</span>Finding your way around</h2>
+<h3>Home</h3>
+<p>After you sign in you land on <b>Home</b>. The box <b>What to do now</b> lists what your country still has to do, each with a button that takes you there. During a meeting, a banner says the meeting <b>is in session</b>: tap it to join.</p>
+<figure class="desk"><img src="img/04-home-country.jpg" alt=""><figcaption>Home for a Country Secretariat.</figcaption></figure>
+<h3>The menu</h3>
+<table>
+  <tr><th style="width:24%">Menu</th><th>What you find there</th></tr>
+  <tr><td>Home</td><td>Your to-do list, the registration stages and key figures.</td></tr>
+  <tr><td>Skills</td><td>Every skill offered by the host countries, with its officials once they are recorded.</td></tr>
+  <tr><td>Entries</td><td>Your country's entries. After the meeting, the entries from the round are here.</td></tr>
+  <tr><td>Delegation</td><td>The people your country sends, including the Technical Delegate.</td></tr>
+  <tr><td>Meetings</td><td>The Organizing Committee meeting. A green dot means it is in session now.</td></tr>
+</table>
+<h3>On a phone</h3>
+<p>On a phone the menu is a bar at the bottom of the screen. Places that don't fit are under <b class="ui">More</b>.</p>
+<div class="row">
+  <figure class="phone"><img src="img/05-phone-home.jpg" alt=""><figcaption>Home on a phone.</figcaption></figure>
+</div>
+<h3>Your account menu</h3>
+<p>Your initials, at the top right, open the account menu:</p>
+<ul>
+  <li><b>Larger text</b>: makes all text bigger. Useful in the meeting room.</li>
+  <li><b>Change password</b>: choose a new password at any time.</li>
+  <li><b>Sign out</b>: always sign out on a shared computer.</li>
+</ul>
+<figure class="desk"><img src="img/06-account-menu.jpg" alt=""><figcaption>The account menu (yours shows fewer choices than this one).</figcaption></figure>
+
+<!-- ============================================================ PART B -->
+<section class="part-title"><div class="pk">Part B</div><h1>In the Organizing Committee meeting</h1><p>Step by step, in the order the meeting goes. Your screen shows only what you need to do now.</p></section>
+
+<h2 id="c5"><span class="no">5</span>Opening the meeting on your device</h2>
+<ol class="steps">
+  <li>Sign in. On <b>Home</b>, tap the banner <b>… is in session</b>, or open <b>Meetings</b> from the menu.</li>
+  <li>Look at the bar at the top. It must say <b>Connected · live</b>. This means your screen updates by itself.</li>
+  <li>Keep this page open during the whole meeting. You never need to press refresh.</li>
+</ol>
+<div class="box warn"><b>If the bar says "Connection lost. Reconnecting…"</b> Don't vote or answer until it says <b>Connected</b> again. Check your Wi-Fi. If it does not come back within a minute, raise your hand.</div>
+<p>Under the main card you can open <b>Meeting agenda</b> (all the items and their results) and <b>My votes</b> (what your country has voted).</p>
+
+<h2 id="c6"><span class="no">6</span>Roll call: confirm your attendance</h2>
+<ol class="steps">
+  <li>When the Chair opens the roll call, your screen shows <b>Confirm your attendance</b>.</li>
+  <li>Check the <b>name of the representative</b> attending. Type the position if you wish, for example Official Delegate.</li>
+  <li>Press <b class="ui">✓ We are present</b>.</li>
+</ol>
+<div class="row"><figure class="phone"><img src="img/33-phone-checkin.jpg" alt=""><figcaption>Confirm your attendance.</figcaption></figure></div>
+<div class="box"><b>Why it matters.</b> Only countries marked present can vote and answer in the registration round. The Chair also uses it to check the quorum.</div>
+
+<h2 id="c7"><span class="no">7</span>Voting with the cards</h2>
+<p>When the Chair opens a vote, you see the item, the proposal and three cards, the same colours as the cards raised in the room.</p>
+<div class="cards3">
+  <figure><img src="img/approve.jpg" alt=""><figcaption><b style="color:#0d8a3a">Green</b> · Approve</figcaption></figure>
+  <figure><img src="img/abstain.jpg" alt=""><figcaption><b style="color:#b08a00">Yellow</b> · Abstain</figcaption></figure>
+  <figure><img src="img/disapprove.jpg" alt=""><figcaption><b style="color:#c0262d">Red</b> · Disapprove</figcaption></figure>
+</div>
+<ol class="steps">
+  <li>Tap a card. It lifts and the others fade.</li>
+  <li>Add a remark if you wish. Some items ask for a reason when you abstain or disapprove.</li>
+  <li>Press <b class="ui">Submit vote</b>. Your vote is shown with its card.</li>
+  <li>Changed your mind? Press <b class="ui">Change our vote</b> any time until the Chair closes the vote (unless the Chair has switched this off).</li>
+</ol>
+<div class="row">
+  <figure class="phone"><img src="img/36-phone-vote-chosen.jpg" alt=""><figcaption>The green card is chosen.</figcaption></figure>
+  <figure class="phone"><img src="img/37-phone-voted.jpg" alt=""><figcaption>The vote is recorded.</figcaption></figure>
+</div>
+<p>When the Chair closes the vote, the result and the decision appear on everyone's screen and on the projector.</p>
+
+<h2 id="c8"><span class="no">8</span>The Provisional registration round</h2>
+<p>This is where your country says, <b>live in the meeting</b>, which skills it joins. The Chair calls the skills one by one, sector by sector and A to Z. For each skill, every present country answers.</p>
+<h3>Answering for a skill</h3>
+<ol class="steps">
+  <li>Your screen shows the skill being called, with its host, type (individual or team), places and workstations.</li>
+  <li>Tap <b class="ui">Join</b> or <b class="ui">Not joining</b>.</li>
+  <li>If you join an <b>individual</b> skill, choose <b>1 or 2 competitors</b>. A <b>team</b> skill always counts as 1 team.</li>
+  <li>Press the submit button and confirm. Your answer shows on your screen and as a tile on the projector.</li>
+  <li>You can change your answer <b>until the Chair calls the next skill</b>.</li>
+</ol>
+<div class="row">
+  <figure class="phone"><img src="img/51-phone-answer.jpg" alt="" style="max-height:120mm;object-fit:cover;object-position:top"><figcaption>Answering for a skill.</figcaption></figure>
+  <figure class="phone"><img src="img/51b-phone-answered.jpg" alt=""><figcaption>The answer is recorded.</figcaption></figure>
+</div>
+<div class="box tip"><b>Be ready.</b> The round moves quickly. Have your list of skills and competitor numbers next to you, so you only need to tap.</div>
+<h3>The summary</h3>
+<p>When every skill has been called, the projector shows the <b>summary</b>: how many countries and competitors joined each skill. The general rule (for example at least 5 competitors from 3 countries) decides which skills become <b>Official</b> and which stay <b>TBD</b> (to be decided).</p>
+<figure class="desk"><img src="img/55-projector-summary.jpg" alt=""><figcaption>The summary on the projector.</figcaption></figure>
+<h3>Adopting the results</h3>
+<ol class="steps">
+  <li>The Chair puts the results to the members. A ballot <b>Adoption of the Provisional registration results</b> appears on your screen, with the whole summary.</li>
+  <li>Vote with the cards, as in <a href="#c7">section 7</a>: Adopt, Abstain or Do not adopt.</li>
+  <li>Once the results are adopted, the Chair creates the entries. <b>Your entries are created for you</b>, one per competitor or one per team, with the stage Provisional.</li>
+</ol>
+<div class="row"><figure class="phone"><img src="img/56-phone-adoption.jpg" alt="" style="max-height:150mm;object-fit:cover;object-position:top"><figcaption>The adoption ballot.</figcaption></figure></div>
+<h3>After the round</h3>
+<ul>
+  <li>Open <b>Entries</b> to see your new entries. You add the competitors' names later, while the stage is open.</li>
+  <li><b>Your country was absent?</b> Register your skills yourself in <b>Entries</b> while the Provisional stage is open.</li>
+</ul>
+
+<h2 id="c9"><span class="no">9</span>Late changes</h2>
+<p>Made a mistake, or your plans changed after a skill was called? Once the entries are created, you can ask the Chair for a <b>late change</b>: join a skill, change the number of competitors, or withdraw. <b>The Chair decides. There is no vote.</b></p>
+<ol class="steps">
+  <li>In <b>Meetings</b>, press <b class="ui">Ask for a late change</b>.</li>
+  <li>Choose the skill (the list shows your current answer), then the new answer: <i>Not joining</i>, <i>Join with 1</i> or <i>Join with 2</i>.</li>
+  <li>Add a reason if you wish, and press <b class="ui">Send to the Chair</b>.</li>
+  <li>You can withdraw your request until the Chair decides. Your screen shows the outcome: agreed or declined. If agreed, your entries change at once.</li>
+</ol>
+<div class="row"><figure class="phone"><img src="img/60-phone-late-request.jpg" alt=""><figcaption>Asking for a late change.</figcaption></figure></div>
+<div class="box">You can also ask from the floor. The Chair can then record the change for you.</div>
+
+<h2 id="c10"><span class="no">10</span>Skill officials</h2>
+<p>For each <b>Official Skill</b>, the meeting assigns three officials:</p>
+<table>
+  <tr><th style="width:30%">Official</th><th>How they are chosen</th></tr>
+  <tr><td><b>Jury Chairperson</b></td><td>Drawn by the system, <b>per country</b>. The country's <b>Technical Delegate</b> chairs the jury.</td></tr>
+  <tr><td><b>Chief Expert</b></td><td>Agreed in the room, from a country taking part in that skill.</td></tr>
+  <tr><td><b>Deputy Chief Expert</b></td><td>Agreed in the room, from another country taking part in that skill.</td></tr>
+</table>
+<h3>Step 1 · The draw of the Jury Chairpersons</h3>
+<ol class="steps">
+  <li>The Chair draws one country per skill, among all member countries, so that <b>every country chairs the same number of juries</b> (give or take one). Where possible, a country does not chair a skill it takes part in or hosts.</li>
+  <li>Your screen lists every skill with the country drawn, and a note: <b>"By the draw, your country would chair: …"</b>.</li>
+  <li>The meeting can agree to change a chair. Then the Chair confirms the Jury Chairpersons, and the note says <b>"Your country chairs: …"</b>.</li>
+</ol>
+<div class="row">
+  <figure class="phone" style="width:auto"><img src="img/75-phone-officials-draw.jpg" alt="" style="width:44mm"><figcaption>The draw on your screen.</figcaption></figure>
+</div>
+<div class="box warn"><b>No Technical Delegate registered?</b> Your juries show "name to follow", and your screen reminds you. Register your Technical Delegate in <b>Delegation</b>: the name then appears everywhere.</div>
+<h3>Step 2 · Chief Expert and Deputy, skill by skill</h3>
+<ol class="steps">
+  <li>The Chair calls the skills one by one. Your screen shows the skill, its Jury Chairperson and the <b>countries taking part</b>. A note tells you if your country takes part.</li>
+  <li>The room agrees who is <b>Chief Expert</b> and who is <b>Deputy</b>. They must be from two different countries. Speak up in the room if you wish to propose your country.</li>
+  <li>The Chair records the choice. Your screen shows the labels <b>Chief Expert</b> and <b>Deputy</b>, and <b>✓ Agreed by the meeting</b> when done.</li>
+</ol>
+<div class="row">
+  <figure class="phone"><img src="img/76-phone-officials-skill.jpg" alt=""><figcaption>A skill being agreed: the Philippines is Chief Expert, Cambodia Deputy.</figcaption></figure>
+</div>
+<figure class="desk"><img src="img/73-projector-officials.jpg" alt=""><figcaption>The Jury Chairpersons on the projector.</figcaption></figure>
+<h3>Step 3 · Adoption</h3>
+<ol class="steps">
+  <li>When all skills are agreed, the Chair puts the whole list to the members. Vote with the cards: Adopt, Abstain or Do not adopt.</li>
+  <li>Once adopted, the Chair records the appointments. Each skill's officials then show in <b>Skills</b>, in the skill's details.</li>
+</ol>
+<figure class="desk"><img src="img/85-skill-officials.jpg" alt=""><figcaption>A skill's details with its Jury Chairperson, Chief Expert and Deputy.</figcaption></figure>
+
+<h2 id="c11"><span class="no">11</span>Standby, and if something goes wrong</h2>
+<p>Between items your screen shows <b>Please stand by</b>, with a clock, the <b>next item on the agenda</b> and the last result. Just wait: your screen wakes up by itself when the Chair opens the next item.</p>
+<div class="row"><figure class="phone"><img src="img/41-phone-standby.jpg" alt=""><figcaption>Standby.</figcaption></figure></div>
+<table>
+  <tr><th style="width:38%">Problem</th><th>What to do</th></tr>
+  <tr><td>The bar says Connection lost</td><td>Wait. Check the Wi-Fi. Don't vote until it says Connected. Raise your hand if it does not come back.</td></tr>
+  <tr><td>My screen doesn't change</td><td>Check the bar says Connected. If it does, the Chair has not opened the next item yet.</td></tr>
+  <tr><td>I can't vote or answer</td><td>Check that your country is marked <b>Present</b> (next to your country's name). If not, ask the Secretariat.</td></tr>
+  <tr><td>I tapped the wrong card</td><td>Press <b class="ui">Change our vote</b> before the vote closes.</td></tr>
+  <tr><td>I gave the wrong answer for a skill</td><td>Change it before the next skill is called. Afterwards, ask for a late change (<a href="#c9">section 9</a>).</td></tr>
+  <tr><td>My device died</td><td>Sign in on another device, or ask a colleague with your country's account. Your country's vote is the same on every device.</td></tr>
+</table>
+
+<!-- ============================================================ PART C -->
+<section class="part-title"><div class="pk">Part C</div><h1>Help</h1><p>Common questions, the words used in the meeting, and the script of the 3-minute briefing.</p></section>
+
+<h2 id="c12"><span class="no">12</span>Questions and answers</h2>
+<p class="q">Can two people from my country vote?</p>
+<p>Each of your accounts can tap, but your country has only one vote. The last vote submitted counts. Agree who taps.</p>
+<p class="q">Can I see how others voted?</p>
+<p>The results show on everyone's screen when the vote closes. During the round, the projector shows each country's answer as it arrives.</p>
+<p class="q">What if we join with 2 competitors but later have only 1?</p>
+<p>In the meeting, ask for a late change to <i>Join with 1</i>. After the meeting, contact the Central Secretariat.</p>
+<p class="q">Does a team skill count as 1 or as the number of people?</p>
+<p>A team counts as 1 entry, whatever the number of team members.</p>
+<p class="q">What does TBD mean?</p>
+<p>A skill that has not reached the general rule (for example at least 5 competitors from 3 countries) is TBD: to be decided. It is not yet an Official Skill and gets no officials at this meeting.</p>
+<p class="q">My country was drawn to chair a jury in a skill we take part in. Is that allowed?</p>
+<p>The draw avoids it wherever the equal shares allow. If it happens, the meeting can agree to change the chair.</p>
+<p class="q">Who is our Jury Chairperson?</p>
+<p>Your Technical Delegate, as registered in <b>Delegation</b>.</p>
+<p class="q">We were absent from the meeting. What now?</p>
+<p>Register your skills in <b>Entries</b> while the Provisional stage is open. The decisions of the meeting, including the skill officials, still apply.</p>
+<p class="q">Can I use my phone?</p>
+<p>Yes. The meeting screen is made for phones. Turn on <b>Larger text</b> in the account menu if you need it.</p>
+
+<h2 id="c13"><span class="no">13</span>Words used in the meeting</h2>
+<dl class="gloss">
+  <dt>Roll call</dt><dd>The check of which countries are present.</dd>
+  <dt>Quorum</dt><dd>The minimum number of countries present for decisions to count.</dd>
+  <dt>Agenda item</dt><dd>One topic of the meeting, often with a vote.</dd>
+  <dt>Voting cards</dt><dd>Green (approve), yellow (abstain), red (disapprove).</dd>
+  <dt>Provisional registration round</dt><dd>The live, skill-by-skill call where each country says whether it joins and with how many competitors.</dd>
+  <dt>Entry</dt><dd>One competitor, or one team, of a country in a skill.</dd>
+  <dt>Official Skill</dt><dd>A skill that meets the general rule and goes ahead.</dd>
+  <dt>TBD skill</dt><dd>A skill that does not meet the rule yet: to be decided.</dd>
+  <dt>Adoption</dt><dd>The members' vote that accepts a list as a whole (the round results, or the skill officials).</dd>
+  <dt>Late change</dt><dd>A change to a country's answer after the entries are created. The Chair decides.</dd>
+  <dt>Technical Delegate</dt><dd>Your country's technical lead. Chairs the juries your country is drawn to chair.</dd>
+  <dt>Jury Chairperson</dt><dd>Leads the jury of a skill. Drawn per country.</dd>
+  <dt>Chief Expert / Deputy Chief Expert</dt><dd>Lead the experts of a skill. Agreed in the room, from two different countries taking part.</dd>
+  <dt>Standby</dt><dd>The screen shown between items. Wait for the next item.</dd>
+</dl>
+
+<h2 id="c14">Appendix · The 3-minute briefing script</h2>
+<p>To be read before the meeting begins, with the 8 briefing slides. About 410 words: 3 minutes at a calm pace.</p>
+<div class="script">
+<p><span class="sl">Slide 1 · Cover (15 s)</span>Good morning, everyone. Before we begin, three minutes on how you will take part today. Everything happens on the Skills Registry, on your laptop or your phone. Please open it now as I speak.</p>
+<p><span class="sl">Slide 2 · Sign in and open Meetings (32 s)</span>First, sign in with your country account. If it is your first time, the system asks you to set your own password. On Home you will see a banner saying the meeting is in session: tap it, or open Meetings from the menu. At the top, check that the bar says Connected, live. If it says Reconnecting, wait before you vote. Each country has one vote, so agree now who in your team will tap.</p>
+<p><span class="sl">Slide 3 · Roll call (17 s)</span>When the Chair opens the roll call, your screen changes by itself. Type the name of the person representing your country, and tap We are present. This matters: only countries marked present can vote or answer the registration round.</p>
+<p><span class="sl">Slide 4 · Voting (22 s)</span>When an item is put to a vote, you see three cards: green to approve, yellow to abstain, red to disapprove. Tap one, then tap Submit. Changed your mind? You can vote again until the Chair closes the vote. One vote per country. When it closes, the result appears on everyone's screen.</p>
+<p><span class="sl">Slide 5 · Registration round (31 s)</span>Next, the provisional registration round. The Chair goes through the skills one by one. For each skill, answer Join, with one or two competitors, or Not joining. A team skill counts as one. You can change your answer until the Chair moves to the next skill. At the end, members vote to adopt the list, and your entries are created automatically. If your country is absent, register later on the Registration page.</p>
+<p><span class="sl">Slide 6 · Late changes (12 s)</span>Made a mistake on a skill that has already passed? Tap Ask for a late change, choose the skill and the new answer. The Chair decides in the room.</p>
+<p><span class="sl">Slide 7 · Skill officials (29 s)</span>Last, the skill officials. For every skill, the system draws a country to chair the jury, and your Technical Delegate is the Jury Chairperson. If you have not registered your Technical Delegate yet, please do it on the Delegation page. The Chief Expert and the Deputy are agreed in the room, from the countries taking part in that skill. Then members vote to adopt the whole list.</p>
+<p><span class="sl">Slide 8 · Standby and help (19 s)</span>Between items your screen shows Standby. Keep the page open: it changes by itself when the Chair opens the next item. If anything goes wrong, raise your hand and we will help. The full steps are in the Country Secretariat manual. Thank you, let's begin.</p>
+</div>
+</body>
+</html>
