@@ -200,3 +200,27 @@ test('any meeting can be deleted once closed; one with a record needs its title 
   const entry = st.log.find((l) => l.action === 'Deleted meeting' && l.detail && l.detail.includes(m.title));
   assert.ok(entry, 'logged'); assert.match(entry.detail, /votes?/);
 });
+
+test('a meeting can be reset: the agenda stays, nothing recorded stays', async () => {
+  const id = (await central('POST', '/api/meetings', { title: 'Reset me' })).data.id;
+  const i1 = (await central('POST', `/api/meetings/${id}/agenda`, { title: 'Budget', choiceSet: 'approve', remarksRule: 'required_dissent' })).data.id;
+  assert.equal((await central('PUT', `/api/meetings/${id}`, { status: 'live', attendanceOpen: true })).status, 200);
+  assert.equal((await ph('POST', `/api/meetings/${id}/checkin`, { delegate: 'Ana' })).status, 200);
+  assert.equal((await central('POST', `/api/meetings/${id}/agenda/${i1}/status`, { status: 'open' })).status, 200);
+  assert.equal((await ph('POST', `/api/meetings/${id}/agenda/${i1}/vote`, { choice: 'yes' })).status, 200);
+  assert.equal((await central('POST', `/api/meetings/${id}/reset`, { confirm: 'Reset me' })).status, 409, 'live');
+  assert.equal((await central('PUT', `/api/meetings/${id}`, { status: 'closed' })).status, 200);
+  assert.equal((await central('POST', `/api/meetings/${id}/agenda/${i1}/decision`, { decision: 'approved' })).status, 200);
+  assert.equal((await ph('POST', `/api/meetings/${id}/reset`, { confirm: 'Reset me' })).status, 403);
+  assert.equal((await central('POST', `/api/meetings/${id}/reset`)).status, 409, 'needs the title');
+  const r = await central('POST', `/api/meetings/${id}/reset`, { confirm: 'Reset me' });
+  assert.equal(r.status, 200); assert.equal(r.data.kept, 1);
+  const m = (await central('GET', '/api/state')).data.meetings.find((x) => x.id === id);
+  assert.equal(m.status, 'upcoming'); assert.deepEqual(m.attendance, {}); assert.equal(m.records.any, false);
+  const it = m.agenda[0];
+  assert.deepEqual([it.id, it.title, it.choiceSet, it.remarksRule, it.status, it.decision, it.voted], [i1, 'Budget', 'approve', 'required_dissent', 'pending', '', 0]);
+  // with nothing recorded, no title is needed; then it can be deleted without one
+  assert.equal((await central('POST', `/api/meetings/${id}/reset`)).status, 200);
+  assert.ok((await central('GET', '/api/state')).data.log.some((l) => l.action === 'Reset meeting'));
+  assert.equal((await central('DELETE', `/api/meetings/${id}`)).status, 200);
+});

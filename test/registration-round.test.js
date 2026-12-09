@@ -259,3 +259,17 @@ test('copying the agenda to a new meeting: the round starts fresh and its adopti
   assert.ok(Object.values(round.rounds).every((x) => !Object.keys(x.answers || {}).length), 'no answers copied');
   assert.equal((await central('DELETE', `/api/meetings/${r.data.id}`)).status, 200);
 });
+
+test('resetting a meeting with a confirmed round: answers, adoption item and late changes go; entries stay', async () => {
+  const entriesBefore = (await state(central)).entries.length;
+  const m0 = await meeting(central);
+  assert.equal((await central('PUT', `/api/meetings/${mid}`, { status: 'closed' })).status, 200);
+  const r = await central('POST', `/api/meetings/${mid}/reset`, { confirm: m0.title });
+  assert.equal(r.status, 200); assert.ok(r.data.removed >= 1);
+  const m = await meeting(central), round = m.agenda.find((a) => a.id === rid);
+  assert.ok(round, 'the round keeps its place and id');
+  assert.ok(!round.confirmed); assert.deepEqual(round.late, []); assert.ok(!round.adoptionId);
+  assert.ok(Object.values(round.rounds).every((x) => x.status === 'pending' && !Object.keys(x.answers).length));
+  assert.ok(!m.agenda.some((a) => a.adoptionOf));
+  assert.equal((await state(central)).entries.length, entriesBefore, 'entries stay in the registry');
+});

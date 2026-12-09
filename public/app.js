@@ -223,6 +223,7 @@
     more: '<circle cx="5" cy="12" r="1.7" class="f"/><circle cx="12" cy="12" r="1.7" class="f"/><circle cx="19" cy="12" r="1.7" class="f"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    undo: '<path d="M4 4v6h6"/><path d="M4.5 15a8 8 0 1 0 1.9-8.3L4 10"/>',
     trash: '<path d="M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" class="f"/><circle cx="12" cy="12" r="1.3" class="f"/><circle cx="15.5" cy="15.5" r="1.3" class="f"/>',
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', external: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
@@ -1333,6 +1334,7 @@
       S.meetings.length > 1 ? ["Copy agenda items from…", `data-act="m-copy"`, { icon: "download" }] : "",
       ["Projector view", "", { href: "#projector", icon: "screen" }],
       ["Export CSV", "", { href: `/api/export/meeting-${esc(m.id)}.csv`, icon: "download" }],
+      ["Reset meeting data", `data-act="m-reset" data-id="${esc(m.id)}"`, { icon: "undo", danger: true }],
       ["Delete meeting", `data-act="m-delete" data-id="${esc(m.id)}"`, { icon: "trash", danger: true }]]);
     const ri = rItem(m), oi = oItem(m);
     const stats = statCards([[`${m.present}<small> / ${m.total}</small>`, "Present"], [`<em style="color:${m.quorumMet ? "var(--good)" : "var(--warn)"}">${m.quorumMet ? "Met" : "Not yet"}</em>`, `Quorum (${m.quorum}) ${tip("quorum")}`], [`${decided}<small> / ${votable.length}</small>`, "Items decided"]]);
@@ -2113,6 +2115,19 @@
     else if (a === "m-new") mMeetingForm(null, id);
     else if (a === "m-copy") mCopyForm(m);
     else if (a === "m-edit") mMeetingForm(m);
+    else if (a === "m-reset") {
+      if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before resetting it. Closing ends any open vote and the roll call.", ok: "Close meeting" })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }
+      const rec = m.records || {}, csv = `/api/export/meeting-${mid}.csv`, nAd = m.agenda.filter((x) => x.adoptionOf).length;
+      const html = `<p>The meeting keeps its title, date, venue, settings and its ${m.agenda.length - nAd} agenda item${m.agenda.length - nAd === 1 ? "" : "s"}, and goes back to <b>upcoming</b> with nothing recorded:</p>
+        <ul style="margin:0 0 8px 18px;padding:0"><li>attendance and the roll call</li><li>votes, remarks and decisions</li><li>registration round answers and late changes (the list of skills is rebuilt)</li><li>skill officials draws and choices</li>${nAd ? `<li>the ${nAd} adoption item${nAd === 1 ? "" : "s"} (added again from the round or officials item)</li>` : ""}</ul>
+        <p>Entries, skill statuses and officials the meeting already created <b>stay in the registry</b>. This cannot be undone.</p>
+        ${rec.any ? `<p><b>This meeting has a record:</b> ${esc(rec.text)}.</p><p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>` : ""}`;
+      const ok = await ask({ title: `Reset “${m.title}”?`, html, ok: "Reset meeting", danger: true,
+        ...(rec.any ? { input: { label: `Type the meeting title to confirm: ${m.title}`, required: "Type the meeting title.", match: m.title.trim(), mismatch: "The title does not match." } } : {}) });
+      if (!ok) return;
+      const r = await api("POST", `/api/meetings/${mid}/reset`, rec.any ? { confirm: ok } : {}, "");
+      if (r) { toast(`Meeting reset: ${r.kept} agenda item${r.kept === 1 ? "" : "s"} kept, nothing recorded`); M.tab = "agenda"; render(true); }
+    }
     else if (a === "m-delete") {
       if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before deleting it. Closing ends any open vote and the roll call.", ok: "Close meeting", danger: false })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }
       const rec = m.records || {}, csv = `/api/export/meeting-${mid}.csv`;
