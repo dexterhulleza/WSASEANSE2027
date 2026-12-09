@@ -30,7 +30,7 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const COUNTRIES = { BN: 'Brunei Darussalam', KH: 'Cambodia', ID: 'Indonesia', LA: 'Lao PDR', MY: 'Malaysia', MM: 'Myanmar', PH: 'Philippines', SG: 'Singapore', TH: 'Thailand', TL: 'Timor-Leste', VN: 'Viet Nam' };
 const STAGES = ['Interest', 'Provisional', 'Definitive'];
 const DECISIONS = ['Pending', 'Accepted', 'Reserve', 'Withdrawn'];
-const SKILL_STATUS = ['Proposed', 'Official', 'Demo Skill', 'Withdrawn'];
+const SKILL_STATUS = ['Proposed', 'Official', 'TBD', 'Demo Skill', 'Withdrawn'];
 const DEFAULT_ROLES = [
   { id: 'od', name: 'Official Delegate', max: 1 },
   { id: 'td', name: 'Technical Delegate', max: 1 },
@@ -50,6 +50,10 @@ const DEFAULT_SETTINGS = {
     Definitive: { open: '2027-03-19', close: '2027-04-30' },
   },
   roles: DEFAULT_ROLES,
+  // general rule: a skill is an Official Skill when at least this many competitors
+  // from at least this many countries take part; otherwise it is TBD.
+  // teamAs: 'members' counts each team member as a competitor, 'team' counts a team as one.
+  minParticipation: { competitors: 5, countries: 3, teamAs: 'members' },
   delegationReg: { open: '2026-10-30', close: '2027-04-30' },
 };
 // [host, skill, team size (team skills only), sector index in DEFAULT_SECTORS]
@@ -394,8 +398,15 @@ route('PUT', '/api/settings', ({ user, body }) => {
     const p = registration[STAGES[i - 1]], q = registration[STAGES[i]];
     if (p.close && q.open && q.open <= p.close) fail(400, `The ${STAGES[i]} stage must open after the ${STAGES[i - 1]} stage closes.`);
   }
-  putSettings({ ...st, windowStart: ws, windowEnd: we, hostCountries: [...new Set(hosts)], registration });
-  changed(user, 'CENTRAL', 'Updated settings', `Hosts: ${hosts.join(', ') || 'none'} · ${STAGES.map((s) => `${s} ${registration[s].open || '–'} to ${registration[s].close || '–'}`).join('; ')}`);
+  let mp = st.minParticipation || DEFAULT_SETTINGS.minParticipation;
+  if (body.minParticipation && typeof body.minParticipation === 'object') {
+    const n = (v, label) => { const x = Number(v); if (!Number.isInteger(x) || x < 1 || x > 500) fail(400, `${label} must be a whole number from 1 to 500.`); return x; };
+    mp = { competitors: n(body.minParticipation.competitors, 'Minimum competitors'), countries: n(body.minParticipation.countries, 'Minimum countries'),
+      teamAs: body.minParticipation.teamAs === 'team' ? 'team' : 'members' };
+    if (mp.countries > Object.keys(COUNTRIES).length) fail(400, `There are only ${Object.keys(COUNTRIES).length} member countries.`);
+  }
+  putSettings({ ...st, windowStart: ws, windowEnd: we, hostCountries: [...new Set(hosts)], registration, minParticipation: mp });
+  changed(user, 'CENTRAL', 'Updated settings', `Hosts: ${hosts.join(', ') || 'none'} · minimum participation ${mp.competitors} competitors from ${mp.countries} countries (team counts as ${mp.teamAs === 'team' ? '1' : 'its members'}) · ${STAGES.map((s) => `${s} ${registration[s].open || '–'} to ${registration[s].close || '–'}`).join('; ')}`);
   return { ok: true };
 });
 route('PUT', '/api/settings/delegation', ({ user, body }) => {
@@ -869,7 +880,7 @@ route('DELETE', '/api/meetings/:id/agenda/:item', ({ user, params }) => {
   const m = getMeeting(params.id), it = itemOf(m, params.item);
   if (Object.keys(it.votes || {}).length) fail(409, 'Votes have been cast on this item, so it cannot be deleted.');
   if (it.kind === 'registration' && (hasAnswers(it) || it.confirmed)) fail(409, 'Countries have answered in this round, so it cannot be deleted.');
-  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r) delete r.adoptionId; }
+  if (it.adoptionOf) { const r = m.agenda.find((a) => a.id === it.adoptionOf); if (r && r.confirmed) fail(409, 'The entries from this adoption were created, so it cannot be deleted.'); if (r) { delete r.adoptionId; delete r.rule; } }
   m.agenda = m.agenda.filter((a) => a !== it); saveMeeting(m);
   changed(user, 'CENTRAL', 'Deleted agenda item', `${m.title} · ${it.title}`);
   return { ok: true };
@@ -935,6 +946,10 @@ route('POST', '/api/meetings/:id/agenda/:item/vote', ({ user, params, body }) =>
 // becomes Provisional entries in one go. Countries that were absent register
 // afterwards in the Entries tab while the Provisional stage is open.
 const MAX_INDIVIDUAL = 2;
+const ruleOf = (st) => ({ ...DEFAULT_SETTINGS.minParticipation, ...(st.minParticipation || {}) });
+// competitors counted for the general rule: a team counts as its members, or as one, per the setting
+const ruleCompetitors = (sk, entries, rule) => (sk.type === 'Team' && rule.teamAs !== 'team' ? entries * (Number(sk.teamSize) || 1) : entries);
+const classify = (competitors, countries, rule) => (competitors >= rule.competitors && countries >= rule.countries ? 'Official' : 'TBD');
 const hasAnswers = (it) => Object.values(it.rounds || {}).some((r) => Object.keys(r.answers || {}).length);
 function roundQueue(st) {
   const sectors = sectorsOf(st), rank = (sk) => { const i = sectors.indexOf(sk.sector); return i < 0 ? sectors.length : i; };
@@ -947,20 +962,22 @@ function newRound(st) {
   const queue = roundQueue(st);
   return { queue, current: null, rounds: Object.fromEntries(queue.map((id) => [id, { status: 'pending', answers: {} }])), confirmed: null };
 }
-const roundResults = (it) => ({ round: it.id, queue: it.queue || [],
+const roundResults = (it) => ({ round: it.id, queue: it.queue || [], rule: it.rule || ruleOf(getSettings()),
   answers: Object.fromEntries((it.queue || []).map((id) => [id, Object.fromEntries(Object.entries(((it.rounds || {})[id] || {}).answers || {}).map(([c, a]) => [c, { join: a.join, count: a.count }]))])) });
 const adoptionOf = (m, it) => (it.adoptionId && m.agenda.find((a) => a.id === it.adoptionId)) || null;
 function roundOf(it) { if (it.kind !== 'registration') fail(400, 'This agenda item is not a registration round.'); return it; }
 const skillLabel = (id) => { const sk = store.get('skills', id); return sk ? `${sk.host} ${sk.name}` : id; };
 function roundSummary(it) {
-  // per skill: countries joining, competitors (team skill: teams × team size), entries to create
-  const out = {};
+  // per skill: countries joining, competitors (team skill: teams × team size), entries to create,
+  // and the classification under the general rule (the rule adopted with the round, else the current one)
+  const out = {}, rule = it.rule || ruleOf(getSettings());
   for (const id of it.queue || []) {
     const sk = store.get('skills', id) || {}, r = (it.rounds || {})[id] || { answers: {} };
     const joined = Object.entries(r.answers || {}).filter(([, a]) => a.join);
     const entries = joined.reduce((t, [, a]) => t + a.count, 0);
+    const counted = ruleCompetitors(sk, entries, rule);
     out[id] = { joining: joined.length, notJoining: Object.values(r.answers || {}).filter((a) => !a.join).length, entries,
-      competitors: sk.type === 'Team' ? entries * (Number(sk.teamSize) || 1) : entries };
+      competitors: sk.type === 'Team' ? entries * (Number(sk.teamSize) || 1) : entries, counted, class: classify(counted, joined.length, rule) };
   }
   return out;
 }
@@ -1042,10 +1059,14 @@ route('POST', '/api/meetings/:id/agenda/:item/adoption', ({ user, params, body }
   const left = (it.queue || []).filter((id) => it.rounds[id].status !== 'closed').length;
   if (left) fail(409, `${left} skill${left === 1 ? ' has' : 's have'} not been called yet. Call every skill before putting the results to the members.`);
   if (!hasAnswers(it)) fail(409, 'No country has answered yet.');
+  it.rule = ruleOf(getSettings());
   const sum = roundSummary(it), entries = Object.values(sum).reduce((t, x) => t + x.entries, 0), competitors = Object.values(sum).reduce((t, x) => t + x.competitors, 0);
   const countries = new Set(Object.values(it.rounds).flatMap((r) => Object.entries(r.answers || {}).filter(([, a]) => a.join).map(([c]) => c))).size;
+  const nameOfSkill = (id) => (store.get('skills', id) || {}).name || id;
+  const official = it.queue.filter((id) => sum[id].class === 'Official').map(nameOfSkill), tbd = it.queue.filter((id) => sum[id].class === 'TBD').map(nameOfSkill);
+  const ruleText = `at least ${it.rule.competitors} competitors from at least ${it.rule.countries} countries${it.rule.teamAs === 'team' ? ', a team counting as one' : ''}`;
   const ad = { id: newId(), title: str(body.title, 200) || 'Adoption of the Provisional registration results',
-    description: `Proposal: adopt the results of the Provisional registration round as Provisional entries: ${competitors} competitors in ${entries} entr${entries === 1 ? 'y' : 'ies'} from ${countries} countr${countries === 1 ? 'y' : 'ies'}, across ${it.queue.length} skills. The summary by skill and by country is shown with this item.`,
+    description: `Proposal: adopt the results of the Provisional registration round as Provisional entries: ${competitors} competitors in ${entries} entr${entries === 1 ? 'y' : 'ies'} from ${countries} countr${countries === 1 ? 'y' : 'ies'}, across ${it.queue.length} skills; and, under the minimum participation rule (${ruleText}), to confirm ${official.length} Official Skill${official.length === 1 ? '' : 's'} and ${tbd.length} skill${tbd.length === 1 ? '' : 's'} TBD${tbd.length ? ` (${tbd.join(', ')})` : ''}. The summary by skill and by country is shown with this item.`.slice(0, 2000),
     choiceSet: 'approve', labels: { yes: 'Adopt', abstain: 'Abstain', no: 'Do not adopt' }, remarksRule: 'optional', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {}, adoptionOf: it.id };
   m.agenda.splice(m.agenda.indexOf(it) + 1, 0, ad);
   it.adoptionId = ad.id;
@@ -1085,13 +1106,21 @@ route('POST', '/api/meetings/:id/agenda/:item/confirm', ({ user, params }) => {
         if (mine.length > want) review.push(`${c} ${sk.name}: ${mine.length} earlier entr${mine.length === 1 ? 'y' : 'ies'}, answered ${a.join ? want : 'not joining'}`);
       }
     }
-    it.confirmed = { at: now, by: user.id, created, upgraded, review, adoption: ad.id };
+    // apply the adopted classification; Demo Skill and Withdrawn are left as they are
+    const sum = roundSummary(it), statuses = {};
+    for (const skillId of it.queue) {
+      const sk = store.get('skills', skillId); if (!sk || !['Proposed', 'Official', 'TBD'].includes(sk.status || 'Proposed')) continue;
+      const to = sum[skillId].class;
+      if ((sk.status || 'Proposed') !== to) { store.put('skills', skillId, { ...sk, status: to, updatedBy: user.id, updatedAt: now }); statuses[skillId] = to; }
+    }
+    it.confirmed = { at: now, by: user.id, created, upgraded, review, adoption: ad.id, statuses };
     it.status = 'closed'; it.closedAt = now;
     saveMeeting(m);
     db.exec('COMMIT');
   } catch (err) { db.exec('ROLLBACK'); throw err; }
-  changed(user, 'CENTRAL', 'Confirmed registration round', `${m.title} · ${created} new Provisional entr${created === 1 ? 'y' : 'ies'}${upgraded ? `, ${upgraded} moved to Provisional` : ''}${review.length ? ` · to review: ${review.join('; ')}` : ''}`);
-  return { ok: true, created, upgraded, review };
+  const st2 = Object.values(it.confirmed.statuses), nOff = st2.filter((x) => x === 'Official').length, nTbd = st2.length - nOff;
+  changed(user, 'CENTRAL', 'Confirmed registration round', `${m.title} · ${st2.length ? `skills set to Official ${nOff}, TBD ${nTbd} · ` : ''}${created} new Provisional entr${created === 1 ? 'y' : 'ies'}${upgraded ? `, ${upgraded} moved to Provisional` : ''}${review.length ? ` · to review: ${review.join('; ')}` : ''}`);
+  return { ok: true, created, upgraded, review, statuses: it.confirmed.statuses };
 });
 
 /* =============================================================== BRANDING */

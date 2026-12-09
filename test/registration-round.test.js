@@ -103,19 +103,28 @@ test('countries answer only the skill in hand, within the limits', async () => {
   assert.equal((await vn('POST', `${url}/answer`, { skillId: mech, join: true, count: 1 })).status, 200);
   assert.equal((await roundItem(vn)).rounds[cloud].total.competitors, 3);
   const c = await roundItem(central);
-  assert.deepEqual(c.summary[mech], { joining: 2, notJoining: 0, entries: 2, competitors: 4 });
+  assert.deepEqual(c.summary[mech], { joining: 2, notJoining: 0, entries: 2, competitors: 4, counted: 4, class: 'TBD' }); // default rule: 5 from 3
 });
 
 test('after every skill is called, the members adopt the results; then all entries are created at once, counting earlier entries, and locks the round', async () => {
   const url = `/api/meetings/${mid}/agenda/${rid}`, cloud = sk('Cloud Computing').id;
   // VN already registered one Cloud Computing entry in the Entries tab (Provisional kept open for the test)
   assert.equal((await central('PUT', '/api/settings', { windowStart: '', windowEnd: '', hostCountries: ['SG', 'TH', 'PH'],
-    registration: { Interest: { open: '2000-01-01', close: '2000-01-02' }, Provisional: { open: '2000-01-03', close: '2099-12-31' }, Definitive: { open: '', close: '' } } })).status, 200);
+    registration: { Interest: { open: '2000-01-01', close: '2000-01-02' }, Provisional: { open: '2000-01-03', close: '2099-12-31' }, Definitive: { open: '', close: '' } },
+    minParticipation: { competitors: 3, countries: 2, teamAs: 'team' } })).status, 200);
   assert.equal((await vn('POST', '/api/entries', { skillId: cloud })).status, 200);
   assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'a skill is still open');
   assert.equal((await central('POST', `${url}/round`, { action: 'close' })).status, 200);
   assert.equal((await vn('POST', `${url}/confirm`)).status, 403);
   assert.equal((await central('POST', `${url}/confirm`)).status, 409, 'not adopted yet');
+  // the general rule: 3 competitors from 2 countries here, a team counting as one
+  const mech = sk('Mechatronics').id;
+  let sum = (await roundItem(central)).summary;
+  assert.deepEqual([sum[cloud].counted, sum[cloud].class], [3, 'Official']); // VN 2 + TH 1
+  assert.deepEqual([sum[mech].counted, sum[mech].class], [2, 'TBD']);      // 2 teams
+  const rules = (await state(central)).settings.registration;
+  const bad = await central('PUT', '/api/settings', { windowStart: '', windowEnd: '', hostCountries: ['SG', 'TH', 'PH'], registration: rules, minParticipation: { competitors: 3, countries: 12 } });
+  assert.equal(bad.status, 400);
   assert.equal((await central('POST', `${url}/adoption`)).status, 409, 'skills still to call');
   // call the remaining skills without answers
   for (let i = 0; i < 20; i++) { const r = await central('POST', `${url}/round`, { action: 'next' }); if (!r.data.current) break; }
@@ -127,6 +136,7 @@ test('after every skill is called, the members adopt the results; then all entri
   const m1 = await meeting(central), adi = m1.agenda.findIndex((a) => a.id === ad.data.id);
   assert.equal(m1.agenda[adi - 1].id, rid, 'adoption item follows the round');
   assert.equal(m1.agenda[adi].options.yes, 'Adopt');
+  assert.match(m1.agenda[adi].description, /1 Official Skill and 16 skills TBD/);
   // every member sees all answers with the adoption item
   const seen = (await meeting(sg)).agenda;
   const aurl = `/api/meetings/${mid}/agenda/${ad.data.id}`;
@@ -139,6 +149,10 @@ test('after every skill is called, the members adopt the results; then all entri
   assert.equal((await central('POST', `${aurl}/decision`, { decision: 'approved' })).status, 200);
   const r = await central('POST', `${url}/confirm`);
   assert.equal(r.status, 200);
+  const skillsAfter = (await state(central)).skills;
+  assert.equal(skillsAfter.find((x) => x.id === cloud).status, 'Official');
+  assert.equal(skillsAfter.find((x) => x.name === 'Mechatronics').status, 'TBD');
+  assert.equal(skillsAfter.find((x) => x.name === 'Welding').status, 'TBD', 'no participants');
   assert.equal(r.data.created, 4); // VN cloud +1 (has 1), TH cloud 1, TH mech 1, VN mech 1
   const entries = (await state(central)).entries;
   assert.equal(entries.filter((e) => e.skillId === cloud && e.country === 'VN').length, 2);

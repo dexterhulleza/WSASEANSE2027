@@ -15,10 +15,11 @@
     { id: "tda", name: "Technical Delegate Assistant", max: 2 },
     { id: "tl", name: "Team Leader", max: 10 },
   ];
-  const SKILL_STATUS = ["Proposed","Official","Demo Skill","Withdrawn"];
+  const SKILL_STATUS = ["Proposed","Official","TBD","Demo Skill","Withdrawn"];
   const STATUS_HELP = {
     Proposed: "From the first meeting until the host has accepted enough participants.",
-    Official: "The host's accepted number of participants has been reached.",
+    Official: "Meets the minimum participation rule (set by the Central Secretariat), as adopted by the members.",
+    TBD: "Did not reach the minimum participation rule. To be decided: more entries, Demo Skill or Withdrawn.",
     "Demo Skill": "Not enough accepted participants, but the skill continues as a demonstration only.",
     Withdrawn: "The skill will not run.",
   };
@@ -66,6 +67,16 @@
   const member = () => (S.me && S.me.status === "active" && S.me.role === "country" && S.me.country ? { country: S.me.country } : null);
   const myCountry = () => (S.isCentral ? S.actingAs : (member() && member().country) || "");
   const sectors = () => (Array.isArray(S.settings.sectors) && S.settings.sectors.length ? S.settings.sectors : DEFAULT_SECTORS);
+  // general rule for an Official Skill (Central settings): minimum competitors from minimum countries
+  const ruleNow = () => ({ competitors: 5, countries: 3, teamAs: "members", ...(S.settings.minParticipation || {}) });
+  const ruleText = (r) => `at least ${r.competitors} competitor${r.competitors === 1 ? "" : "s"} from at least ${r.countries} countr${r.countries === 1 ? "y" : "ies"}${r.teamAs === "team" ? " (a team counts as one)" : ""}`;
+  const ruleCount = (sk, entries, r) => (sk.type === "Team" && r.teamAs !== "team" ? entries * (Number(sk.teamSize) || 1) : entries);
+  function ruleCheck(counted, countries, r) {
+    const needC = Math.max(0, r.competitors - counted), needN = Math.max(0, r.countries - countries), ok = !needC && !needN;
+    const short = [needC ? `${needC} more competitor${needC === 1 ? "" : "s"}` : "", needN ? `${needN} more countr${needN === 1 ? "y" : "ies"}` : ""].filter(Boolean).join(" and ");
+    return { ok, cls: ok ? "Official" : "TBD", short, title: `${counted} competitor${counted === 1 ? "" : "s"} from ${countries} countr${countries === 1 ? "y" : "ies"}; the rule is ${ruleText(r)}${ok ? "" : `. Needs ${short}.`}` };
+  }
+  const rulePill = (c) => `<span class="pill ${c.ok ? "good" : "warn"}" title="${esc(c.title)}">${c.ok ? "Official Skill" : "TBD"}</span>`;
   const suggestedSector = (sk) => { const i = SUGGESTED_SECTOR[(sk.name || "").trim()]; return i === undefined ? "" : sectors()[i] || ""; };
   const isHost = (c) => (S.settings.hostCountries || []).includes(c);
   const skillById = (id) => S.skills.find((s) => s.id === id);
@@ -116,7 +127,7 @@
     else if (sk.status === "Proposed" && min && reg().Definitive && reg().Definitive.close && todayStr() > reg().Definitive.close && accepted < min) hint = "Below accepted minimum: decide Demo Skill or Withdrawn";
     return { n, accepted, countries, min, max, left: max ? max - n : null, label, cls, rule, hint };
   }
-  const statusPill = (s) => `<span class="pill ${s === "Official" ? "good" : s === "Demo Skill" ? "warn" : s === "Withdrawn" ? "bad" : ""}" title="${esc(STATUS_HELP[s || "Proposed"] || "")}">${esc(s || "Proposed")}</span>`;
+  const statusPill = (s) => `<span class="pill ${s === "Official" ? "good" : s === "Demo Skill" || s === "TBD" ? "warn" : s === "Withdrawn" ? "bad" : ""}" title="${esc(STATUS_HELP[s || "Proposed"] || "")}">${esc(s || "Proposed")}</span>`;
   const stagePill = (s) => `<span class="pill ${s === "Definitive" ? "good" : s === "Provisional" ? "info" : ""}">${esc(s || "Interest")}</span>`;
   const decisionPill = (s) => `<span class="pill ${s === "Accepted" ? "good" : s === "Reserve" ? "warn" : s === "Withdrawn" ? "bad" : ""}">${esc(s)}</span>`;
   function meter(d) {
@@ -435,6 +446,11 @@
         <td style="white-space:nowrap"><button class="btn small danger" data-act="del-host-skills" data-id="${esc(c)}" data-sure-label="Confirm: delete ${list.length} skill${list.length === 1 ? "" : "s"}${n ? ` and ${n} entr${n === 1 ? "y" : "ies"}` : ""}">Delete ${list.length} skill${list.length === 1 ? "" : "s"}</button></td></tr>`; }).join("")}
       </tbody></table></div></div>`;
   }
+  // the general rule applied to a skill's active entries (Withdrawn and Reserve excluded)
+  function entryRule(sk) {
+    const act = S.entries.filter((e) => e.skillId === sk.id && isActive(e)), r = ruleNow();
+    return ruleCheck(ruleCount(sk, act.length, r), new Set(act.map((e) => e.country)).size, r);
+  }
   function sectorsPanel() {
     const list = S.skills.filter((sk) => sk.status !== "Withdrawn" && isHost(sk.host)).sort((a, b) => (a.host || "").localeCompare(b.host || "") || (a.name || "").localeCompare(b.name || ""));
     const none = list.filter((sk) => !sk.sector), canSuggest = none.some((sk) => suggestedSector(sk));
@@ -464,6 +480,10 @@
             <label class="fl">Competition window closes<input type="date" name="windowEnd" id="set-we" value="${esc(S.settings.windowEnd)}"></label></div>
             <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:600;margin-bottom:6px">Registration periods <span class="muted" style="font-weight:400">· Country Secretariats can add or update entries only while a stage is open</span></legend>
             ${STAGES.map((st) => `<div class="frow"><label class="fl">${st} opens<input type="date" name="${st}-open" id="reg-${st}-open" value="${esc((reg()[st] || {}).open)}"></label><label class="fl">${st} closes<input type="date" name="${st}-close" id="reg-${st}-close" value="${esc((reg()[st] || {}).close)}"></label></div>`).join("")}</fieldset>
+            <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:600;margin-bottom:6px">Minimum participation <span class="muted" style="font-weight:400">· general rule for an Official Skill; skills below it are TBD</span></legend>
+            <div class="frow"><label class="fl">Minimum competitors<input type="number" name="mpCompetitors" id="mp-c" min="1" max="500" required value="${esc(ruleNow().competitors)}"></label>
+              <label class="fl">Minimum countries<input type="number" name="mpCountries" id="mp-n" min="1" max="${COUNTRIES.length}" required value="${esc(ruleNow().countries)}"></label>
+              <label class="fl">In team skills, count<select name="mpTeamAs" id="mp-t"><option value="members" ${ruleNow().teamAs !== "team" ? "selected" : ""}>each team member as a competitor</option><option value="team" ${ruleNow().teamAs === "team" ? "selected" : ""}>each team as one competitor</option></select></label></div></fieldset>
             <fieldset style="border:0;padding:0;margin:0;display:grid;gap:6px"><legend style="font-weight:600;margin-bottom:6px">Host countries</legend>
             <div class="frow">${COUNTRIES.map(([c, n]) => `<label class="chk"><input type="checkbox" name="host" id="host-${c}" value="${c}" ${isHost(c) ? "checked" : ""}> ${n}</label>`).join("")}</div></fieldset>
             <div class="factions"><button class="btn primary" type="submit">Save settings</button></div></form></div>
@@ -483,9 +503,9 @@
             <td style="min-width:160px">${u.id === S.uid ? `<span class="muted">You</span>` : `<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn small" data-act="user-reset" data-id="${esc(u.id)}">Reset password</button> <button class="btn small" data-act="user-toggle" data-id="${esc(u.id)}">${u.status === "disabled" ? "Enable" : "Disable"}</button> <button class="btn small danger" data-act="user-delete" data-id="${esc(u.id)}">Delete</button></div>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
           <div class="muted" style="font-size:.9rem">Central Secretariat accounts see this tab and can act for any country. Country Secretariat accounts manage only their own country; host countries also get the Host desk.</div></div>
       </div>
-      <div class="panel"><div class="panel-head"><h2>Demand vs capacity</h2><span class="muted">Active entries exclude Withdrawn and Reserve</span></div>
-        ${live.length ? `<div class="tablebox"><table><thead><tr><th>Host</th><th>Skill</th><th class="num">Min</th><th class="num">Max</th><th class="num">Entries</th><th class="num">Countries</th><th class="num">Accepted</th><th>Demand</th><th>Rule to apply</th><th>Status</th></tr></thead><tbody>
-          ${live.map((s) => { const d = demand(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${formerHostPill(s)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
+      <div class="panel"><div class="panel-head"><h2>Demand vs capacity</h2><span class="muted">Active entries exclude Withdrawn and Reserve · General rule: ${esc(ruleText(ruleNow()))}</span></div>
+        ${live.length ? `<div class="tablebox"><table><thead><tr><th>Host</th><th>Skill</th><th class="num">Min</th><th class="num">Max</th><th class="num">Entries</th><th class="num">Countries</th><th class="num">Accepted</th><th>General rule</th><th>Demand</th><th>Rule to apply</th><th>Status</th></tr></thead><tbody>
+          ${live.map((s) => { const d = demand(s), gr = entryRule(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td>${rulePill(gr)}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${formerHostPill(s)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
           </tbody></table></div>` : `<div class="empty">No skills yet.</div>`}</div>
       <div class="panel"><div class="panel-head"><h2>Entry decisions</h2><span class="muted">Set each entry's decision; edit an entry to change its stage</span></div>
         ${entries.length ? entryTable(entries, { showSkill: true, decide: true }) : `<div class="empty">No entries yet. Country Secretariats add them from their entries page.</div>`}</div>
@@ -671,7 +691,7 @@
         if (o && c && c < o) { toast(`The ${st} stage must close after it opens.`); return; }
         registration[st] = { open: o, close: c };
       }
-      await hold(api("PUT", "/api/settings", { windowStart: v("windowStart"), windowEnd: v("windowEnd"), hostCountries: hosts, registration }, "Settings saved"));
+      await hold(api("PUT", "/api/settings", { windowStart: v("windowStart"), windowEnd: v("windowEnd"), hostCountries: hosts, registration, minParticipation: { competitors: Number(v("mpCompetitors")), countries: Number(v("mpCountries")), teamAs: v("mpTeamAs") } }, "Settings saved"));
       return;
     }
     if (kind === "skill") {
@@ -1031,7 +1051,8 @@
   function rSum(it, id) { // central view: computed from all answers
     const r = (it.rounds || {})[id] || { answers: {} }, sk = rSkill(id), ans = Object.values(r.answers || {}), j = ans.filter((x) => x.join);
     const entries = j.reduce((t, x) => t + x.count, 0);
-    return { answered: ans.length, joining: j.length, notJoining: ans.length - j.length, entries, competitors: rTeam(sk) ? entries * (Number(sk.teamSize) || 1) : entries };
+    const rule = it.rule || ruleNow(), check = ruleCheck(ruleCount(sk, entries, rule), j.length, rule);
+    return { answered: ans.length, joining: j.length, notJoining: ans.length - j.length, entries, competitors: rTeam(sk) ? entries * (Number(sk.teamSize) || 1) : entries, check };
   }
   function rDemand(sk, entries) {
     const min = Number(sk.min) || 0, max = Number(sk.max) || 0;
@@ -1051,26 +1072,32 @@
 
 
   /* summary of a round's answers, by skill or by country (used by the Chair and on the adoption ballot) */
-  const rResults = (it) => ({ queue: it.queue || [], answers: Object.fromEntries((it.queue || []).map((id) => [id, ((it.rounds || {})[id] || {}).answers || {}])) });
+  const rResults = (it) => ({ rule: it.rule || ruleNow(), queue: it.queue || [], answers: Object.fromEntries((it.queue || []).map((id) => [id, ((it.rounds || {})[id] || {}).answers || {}])) });
   function rTotals(res) {
     let entries = 0, competitors = 0; const countries = new Set();
     for (const id of res.queue) { const sk = rSkill(id); for (const [c, x] of Object.entries(res.answers[id] || {})) if (x.join) { entries += x.count; competitors += rTeam(sk) ? x.count * (Number(sk.teamSize) || 1) : x.count; countries.add(c); } }
     return { entries, competitors, countries: countries.size, skills: res.queue.length };
   }
   const rGroupChips = (cur, withTable) => `<div class="filters" role="tablist" aria-label="Group the summary">${[...(withTable ? [["table", "Table"]] : []), ["skill", "By skill"], ["country", "By country"]].map(([k, l]) => `<button class="chip" data-act="m-rgroup" data-id="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</div>`;
+  function rCheckOf(res, id) {
+    const sk = rSkill(id), rule = res.rule || ruleNow(), j = Object.values(res.answers[id] || {}).filter((x) => x.join);
+    return ruleCheck(ruleCount(sk, j.reduce((t, x) => t + x.count, 0), rule), j.length, rule);
+  }
   function rSummary(res, group, compact) {
-    const T = rTotals(res);
-    const head = `<div class="stats" style="margin:0"><div class="stat"><b class="num">${T.skills}</b><span>Skills</span></div><div class="stat"><b class="num">${T.countries}</b><span>Countries joining</span></div>
-      <div class="stat"><b class="num">${T.competitors}</b><span>Competitors</span></div><div class="stat"><b class="num">${T.entries}</b><span>Entries</span></div></div>`;
+    const T = rTotals(res), rule = res.rule || ruleNow();
+    const nOff = res.queue.filter((id) => rCheckOf(res, id).ok).length;
+    const head = `<div class="rulebar"><b>General rule:</b> an Official Skill has ${esc(ruleText(rule))}. Skills below it are <b>TBD</b>.</div>
+      <div class="stats" style="margin:0"><div class="stat"><b class="num" style="color:var(--good)">${nOff}</b><span>Official Skills</span></div><div class="stat"><b class="num" style="color:var(--warn)">${T.skills - nOff}</b><span>TBD</span></div>
+      <div class="stat"><b class="num">${T.countries}</b><span>Countries joining</span></div><div class="stat"><b class="num">${T.competitors}</b><span>Competitors · ${T.entries} entries</span></div></div>`;
     const groups = rGroups({ queue: res.queue });
     if (compact) { // phone-friendly lists for the ballot
       if (group === "country") return `${head}<div class="clist">${COUNTRIES.map(([c, n]) => { let comp = 0, ent = 0;
         const chips = groups.map((g) => g.ids.map((id) => { const x = (res.answers[id] || {})[c]; if (!x || !x.join) return ""; const k = rSkill(id); ent += x.count; comp += rTeam(k) ? x.count * (Number(k.teamSize) || 1) : x.count;
-          return `<span class="jn"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
+          return `<span class="jn ${rCheckOf(res, id).ok ? "" : "tbd"}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
         return `<div class="ci"><div class="h">${flagImg(c, "sm")}<b>${esc(n)}</b><small>${ent ? `${comp} competitors · ${ent} entries` : "No entries"}</small></div>${chips ? `<div class="joiners">${chips}</div>` : ""}</div>`; }).join("")}</div>`;
       return `${head}<div class="clist">${groups.map((g) => `<div class="sec">${esc(g.sector)}</div>${g.ids.map((id) => { const k = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
         const ent = j.reduce((t, [, x]) => t + x.count, 0), comp = rTeam(k) ? ent * (Number(k.teamSize) || 1) : ent;
-        return `<div class="ci"><div class="h"><b>${esc(k.name)}</b><small>${comp} competitor${comp === 1 ? "" : "s"}${rTeam(k) ? ` · ${ent} team${ent === 1 ? "" : "s"}` : ""}</small></div>
+        return `<div class="ci"><div class="h"><b>${esc(k.name)}</b><small>${comp} competitor${comp === 1 ? "" : "s"}${rTeam(k) ? ` · ${ent} team${ent === 1 ? "" : "s"}` : ""}</small>${rulePill(rCheckOf(res, id))}</div>
           <div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn">${flagImg(c, "sm")}<b>${c}</b>${rTeam(k) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted" style="font-size:13px">No country joined</span>`}</div></div>`; }).join("")}`).join("")}</div>`;
     }
     if (group === "country") {
@@ -1078,18 +1105,19 @@
         let comp = 0, ent = 0, sk = 0;
         const chips = groups.map((g) => g.ids.map((id) => { const x = (res.answers[id] || {})[c]; if (!x || !x.join) return ""; const k = rSkill(id);
           ent += x.count; comp += rTeam(k) ? x.count * (Number(k.teamSize) || 1) : x.count; sk++;
-          return `<span class="jn" title="${esc(g.sector)} · ${esc(rAns(k, x))}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
+          return `<span class="jn ${rCheckOf(res, id).ok ? "" : "tbd"}" title="${esc(g.sector)} · ${esc(rAns(k, x))}${rCheckOf(res, id).ok ? "" : " · skill is TBD"}"><b>${esc(k.name)}</b><i class="${rTeam(k) ? "t" : ""}">${rTeam(k) ? "Team" : x.count}</i></span>`; }).join("")).join("");
         return `<tr><td><div class="filters" style="flex-wrap:nowrap;gap:8px">${flagImg(c, "sm")}<b>${esc(n)}</b></div></td>
           <td><div class="joiners">${chips || `<span class="muted">Did not join any skill</span>`}</div></td>
           <td class="num"><b>${sk}</b></td><td class="num"><b>${comp}</b></td><td class="num">${ent}</td></tr>`; }).join("");
       return `${head}<div class="tablebox"><table class="mx"><thead><tr><th>Country</th><th style="text-align:left">Skills joined (competitors, or Team)</th><th>Skills</th><th>Competitors</th><th>Entries</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
-    const rows = groups.map((g) => `<tr class="sec"><td colspan="4">${esc(g.sector)}</td></tr>${g.ids.map((id) => { const sk = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
+    const rows = groups.map((g) => `<tr class="sec"><td colspan="6">${esc(g.sector)}</td></tr>${g.ids.map((id) => { const sk = rSkill(id), j = Object.entries(res.answers[id] || {}).filter(([, x]) => x.join);
       const ent = j.reduce((t, [, x]) => t + x.count, 0), comp = rTeam(sk) ? ent * (Number(sk.teamSize) || 1) : ent;
       return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}</span></td>
         <td><div class="joiners">${j.length ? j.map(([c, x]) => `<span class="jn" title="${esc(countryName(c))}: ${esc(rAns(sk, x))}">${flagImg(c, "sm")}<b>${c}</b>${rTeam(sk) ? "" : `<i>${x.count}</i>`}</span>`).join("") : `<span class="muted">No country joined</span>`}</div></td>
-        <td class="num"><b>${comp}</b>${rTeam(sk) ? `<span class="sub">${ent} team${ent === 1 ? "" : "s"}</span>` : ""}</td><td><span class="pill ${rDemand(sk, ent).cls}">${esc(rDemand(sk, ent).label)}</span></td></tr>`; }).join("")}`).join("");
-    return `${head}<div class="tablebox"><table class="mx"><thead><tr><th>Skill</th><th style="text-align:left">Countries joining (competitors)</th><th>Competitors</th><th>Demand</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        <td class="num"><b>${comp}</b>${rTeam(sk) ? `<span class="sub">${ent} team${ent === 1 ? "" : "s"}</span>` : ""}</td><td class="num">${j.length}</td>
+        <td>${rulePill(rCheckOf(res, id))}${rCheckOf(res, id).ok ? "" : `<span class="sub">needs ${esc(rCheckOf(res, id).short)}</span>`}</td><td><span class="pill ${rDemand(sk, ent).cls}">${esc(rDemand(sk, ent).label)}</span></td></tr>`; }).join("")}`).join("");
+    return `${head}<div class="tablebox"><table class="mx"><thead><tr><th>Skill</th><th style="text-align:left">Countries joining (competitors)</th><th>Competitors</th><th>Countries</th><th>General rule</th><th>Against min / max</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   function mAdoptBlock(a) {
     if (!a.adoptionOf || !a.results) return "";
@@ -1123,7 +1151,8 @@
           <div class="stat"><b class="num">${s.answered}<small class="muted" style="font-size:14px"> / ${m.present}</small></b><span>Answered</span></div>
           <div class="stat"><b class="num">${s.joining}</b><span>Countries joining</span></div>
           <div class="stat"><b class="num">${s.competitors}</b><span>Competitors${rTeam(sk) ? ` (${s.entries} team${s.entries === 1 ? "" : "s"})` : ""}</span></div>
-          <div class="stat"><b style="font-size:16px;margin-top:6px"><span class="pill ${d.cls}">${esc(d.label)}</span></b><span>Against min / max</span></div></div>
+          <div class="stat"><b style="font-size:16px;margin-top:6px">${rulePill(s.check)}</b><span>${s.check.ok ? "Meets the general rule" : `Needs ${esc(s.check.short)}`}</span></div></div>
+        <div class="muted" style="font-size:13px">General rule: ${esc(ruleText(ruleNow()))} · Against min / max: <span class="pill ${d.cls}">${esc(d.label)}</span></div>
         ${rCap(sk, s.entries)}
         <div class="resp">${tiles}</div>
         <div class="factions"><button class="btn" data-act="m-round-act" data-id="close">■ Close this skill</button>
@@ -1139,6 +1168,8 @@
         ${ok ? `<div class="note">Adopted by the members. Press <b>Create entries</b> under the summary to create all Provisional entries.</div>` : ""}</section>`;
     } else if (locked) {
       main = `<section class="panel"><h2>Round confirmed</h2><div class="note">${it.confirmed.created} Provisional entr${it.confirmed.created === 1 ? "y was" : "ies were"} created${it.confirmed.upgraded ? ` and ${it.confirmed.upgraded} earlier entr${it.confirmed.upgraded === 1 ? "y was" : "ies were"} moved to Provisional` : ""} on ${fmtWhen(it.confirmed.at)}, after the members adopted the results${(() => { const ad = m.agenda.find((x) => x.id === it.confirmed.adoption); return ad ? ` (item ${ad.no})` : ""; })()}. Hosts now review them under Entry decisions.</div>
+        ${(() => { const st = Object.entries(it.confirmed.statuses || {}); if (!st.length) return ""; const off = st.filter(([, v]) => v === "Official"), tbd = st.filter(([, v]) => v === "TBD");
+          return `<div class="note">Skill status set by the general rule: <b>${off.length} Official Skill${off.length === 1 ? "" : "s"}</b>${tbd.length ? ` and <b>${tbd.length} TBD</b>: ${tbd.map(([id]) => esc(rSkill(id).name)).join(", ")}` : ""}. Demo Skills and withdrawn skills were left as they were.</div>`; })()}
         ${(it.confirmed.review || []).length ? `<div class="note warn"><b>Check these countries' earlier entries:</b><ul style="margin:6px 0 0">${it.confirmed.review.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
         <p class="muted" style="margin:0">Countries that were absent register in the Entries tab while the Provisional stage is open.</p></section>`;
     } else {
@@ -1158,11 +1189,11 @@
     const adoption = it.adoptionId ? m.agenda.find((x) => x.id === it.adoptionId) : null, adopted = !!(adoption && adoption.status === "closed" && adoption.decision === "approved");
     const allCalled = !(it.queue || []).some((id) => it.rounds[id].status !== "closed");
     let entries = 0, competitors = 0;
-    const rows = rGroups(it).map((g) => `<tr class="sec"><td colspan="${COUNTRIES.length + 3}">${esc(g.sector)}</td></tr>${g.ids.map((id) => {
+    const rows = rGroups(it).map((g) => `<tr class="sec"><td colspan="${COUNTRIES.length + 4}">${esc(g.sector)}</td></tr>${g.ids.map((id) => {
       const sk = rSkill(id), r = it.rounds[id], s = rSum(it, id), d = rDemand(sk, s.entries); entries += s.entries; competitors += s.competitors;
       return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}${r.status === "pending" ? " · not called yet" : r.status === "open" ? " · answering" : ""}</span></td>
         ${COUNTRIES.map(([c]) => { const x = (r.answers || {})[c]; return `<td><span class="c ${!x ? "q" : !x.join ? "n" : rTeam(sk) ? "t" : "j"}">${x ? rShort(sk, x) : ""}</span></td>`; }).join("")}
-        <td class="num"><b>${s.competitors}</b></td><td>${r.status === "pending" ? "" : `<span class="pill ${d.cls}">${esc(d.label)}</span>`}</td></tr>`; }).join("")}`).join("");
+        <td class="num"><b>${s.competitors}</b></td><td>${r.status === "pending" ? `<span class="muted" style="font-size:12px">not called</span>` : rulePill(s.check)}</td><td>${r.status === "pending" ? "" : `<span class="pill ${d.cls}">${esc(d.label)}</span>`}</td></tr>`; }).join("")}`).join("");
     const can = !it.confirmed && adopted && entries > 0;
     const why = it.current ? "Close the skill in hand first" : !allCalled ? "Call every skill first" : !adoption ? "Put the results to the members for adoption first" : !adopted ? "The members have not adopted the results yet" : "";
     const action = it.confirmed ? `<span class="pill good">Entries created</span>`
@@ -1171,14 +1202,14 @@
     const steps = `<ol class="steps"><li class="${allCalled ? "done" : "now"}">Call every skill <small>${rCalled(it)} of ${(it.queue || []).length}</small></li>
       <li class="${adoption ? "done" : allCalled ? "now" : ""}">Put to the members</li>
       <li class="${adopted ? "done" : adoption ? "now" : ""}">Members adopt <small>${adoption ? (adoption.decision ? esc(M_DECISION[adoption.decision]) : adoption.status === "open" ? "voting open" : adoption.status === "closed" ? "decision to record" : "item " + adoption.no) : ""}</small></li>
-      <li class="${it.confirmed ? "done" : adopted ? "now" : ""}">Create entries</li></ol>`;
+      <li class="${it.confirmed ? "done" : adopted ? "now" : ""}">Create entries <small>and set Official / TBD</small></li></ol>`;
     const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}</span>`;
     const top = `<div class="panel"><div class="panel-head"><div><h2>Summary</h2>${legend}</div>
       <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">⬇ Export CSV</a>${action}</div></div>${steps}${rGroupChips(group, true)}`;
     if (group !== "table") return `${top}${rSummary(rResults(it), group)}</div>`;
-    return `${top}
-      <div class="tablebox"><table class="mx"><thead><tr><th>Skill</th>${COUNTRIES.map(([c, n]) => `<th title="${esc(n)}">${c}</th>`).join("")}<th>Competitors</th><th>Demand</th></tr></thead><tbody>${rows}</tbody>
-        <tfoot><tr><td><b>Total</b></td><td colspan="${COUNTRIES.length}"></td><td class="num"><b>${competitors}</b></td><td><span class="muted">${entries} entr${entries === 1 ? "y" : "ies"}</span></td></tr></tfoot></table></div>
+    return `${top}<div class="rulebar"><b>General rule:</b> an Official Skill has ${esc(ruleText(it.rule || ruleNow()))}. Skills below it are <b>TBD</b>.${it.rule ? " (Rule as put to the members.)" : ""}</div>
+      <div class="tablebox"><table class="mx"><thead><tr><th>Skill</th>${COUNTRIES.map(([c, n]) => `<th title="${esc(n)}">${c}</th>`).join("")}<th>Competitors</th><th>General rule</th><th>Demand</th></tr></thead><tbody>${rows}</tbody>
+        <tfoot><tr><td><b>Total</b></td><td colspan="${COUNTRIES.length}"></td><td class="num"><b>${competitors}</b></td><td><span class="muted">${it.queue.filter((id) => it.rounds[id].status !== "pending" && rSum(it, id).check.ok).length} Official</span></td><td><span class="muted">${entries} entr${entries === 1 ? "y" : "ies"}</span></td></tr></tfoot></table></div>
       ${it.confirmed ? "" : `<p class="muted" style="margin:0;font-size:14px">Nothing is entered until the members adopt the results and you press <b>Create entries</b>: then each competitor (or team) becomes one Provisional entry with the decision Pending, all at once. A country's earlier entries in a skill count toward its answer.</p>`}</div>`;
   }
   function mRoundRecordForm(m, c) {
@@ -1234,7 +1265,7 @@
     const tiles = COUNTRIES.map(([c, n]) => { const x = (r.answers || {})[c], at = m.attendance[c] || {};
       return `<div class="rg ${x ? (x.join ? "join" : "nj") : at.present ? "" : "abs"}">${flagImg(c, "pj")}<div class="pw"><b>${esc(n)}</b><span class="pos">${x ? "" : at.present ? "Waiting…" : "Absent"}</span></div><span class="v">${x ? esc(x.join ? (rTeam(sk) ? "1 team" : `${x.count}`) : "–") : ""}</span></div>`; }).join("");
     return `<div class="projector">${head}<div><div class="sub">${esc(sk.sector || "No sector")} · skill ${rPos(a, cur)} of ${(a.queue || []).length} · <span style="color:#4ade80">● Answering open</span></div><h1>${esc(sk.name)}</h1>
-      <div class="meta" style="margin-top:12px">${rFacts(sk).map((f) => `<span>${esc(f)}</span>`).join("")}</div></div>
+      <div class="meta" style="margin-top:12px">${rFacts(sk).map((f) => `<span>${esc(f)}</span>`).join("")}<span class="${s.check.ok ? "ok" : "tbd"}">${s.check.ok ? "✓ Official Skill" : `TBD · needs ${esc(s.check.short)}`}</span></div></div>
       <div class="big"><div class="box"><div class="n">${s.answered}<span style="font-size:40px;opacity:.6"> / ${m.present}</span></div><div class="l">answered</div></div>
         <div class="box"><div class="n">${s.joining}</div><div class="l">countries joining</div></div>
         <div class="box"><div class="n">${s.competitors}</div><div class="l">competitors${rTeam(sk) ? ` · ${s.entries} team${s.entries === 1 ? "" : "s"}` : ""}${sk.max ? ` · max ${esc(sk.max)}` : ""}</div></div></div>
@@ -1319,8 +1350,8 @@
       if (id === "next" || id === "close") { const s = rSum(it, it.current || ""); if (it.current && s.answered < m.present && !confirm(`${m.present - s.answered} present countr${m.present - s.answered === 1 ? "y has" : "ies have"} not answered. Close ${rSkill(it.current).name} anyway?`)) return; }
       await api("POST", `${iurl(it.id)}/round`, { action: id }, id === "refresh" ? "List of skills rebuilt" : ""); }
     else if (a === "m-round-confirm") { const it = rItem(m), n = it.queue.reduce((t, x) => t + rSum(it, x).entries, 0);
-      if (!confirm(`The members adopted the results. Create ${n} Provisional entr${n === 1 ? "y" : "ies"} now?`)) return;
-      const r = await api("POST", `${iurl(it.id)}/confirm`, {}, ""); if (r) toast(`${r.created} entr${r.created === 1 ? "y" : "ies"} created${r.upgraded ? `, ${r.upgraded} moved to Provisional` : ""}`); }
+      if (!confirm(`The members adopted the results. Create ${n} Provisional entr${n === 1 ? "y" : "ies"} now, and set each skill to Official or TBD under the general rule?`)) return;
+      const r = await api("POST", `${iurl(it.id)}/confirm`, {}, ""); if (r) toast(`${r.created} entr${r.created === 1 ? "y" : "ies"} created${r.upgraded ? `, ${r.upgraded} moved to Provisional` : ""} · skill status updated`); }
     else if (a === "m-round-record") mRoundRecordForm(m, id);
     else if (a === "m-round-join") { const d = M.rdrafts[id]; if (d) { d.join = t.dataset.v === "1"; render(true); } }
     else if (a === "m-round-count") { const d = M.rdrafts[id]; if (d) { d.count = Number(t.dataset.v); render(true); } }
