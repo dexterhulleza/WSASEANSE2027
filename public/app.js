@@ -1112,6 +1112,8 @@
   const M_DECISION = { approved: "Approved", not_approved: "Not approved", deferred: "Deferred", noted: "Noted" };
   const M_ICON = { yes: "✓", abstain: "–", no: "✕" };
   const M_ORDER = ["yes", "abstain", "no"];
+  // the voting cards raised in the room: green affirmative, yellow abstain, red negative
+  const VOTE_CARD = { yes: "/cards/approve.jpg", abstain: "/cards/abstain.jpg", no: "/cards/disapprove.jpg" };
   const M_REMARKS = { optional: "Optional", required_dissent: "Required when abstaining or voting against", off: "No remarks" };
   const M_SETS = { approve: { label: "Approve / Abstain / Disapprove", options: { yes: "Approve", abstain: "Abstain", no: "Disapprove" } },
     accept: { label: "Accept / Abstain / Do not accept", options: { yes: "Accept", abstain: "Abstain", no: "Do not accept" } }, none: { label: "For information (no vote)", options: {} } };
@@ -1230,7 +1232,7 @@
     return `<section class="focus is-open">${mHead(mine ? "Change your vote" : "Vote now", a, true)}
       ${a.description ? `<div class="resolution"><div class="k">Proposal</div>${esc(a.description)}</div>` : ""}${mAdoptBlock(a)}
       <form class="f" data-form="m-vote" data-id="${esc(m.id)}" data-item="${esc(a.id)}">
-      <div class="choices" role="radiogroup" aria-label="Your vote">${M_ORDER.map((k) => `<button type="button" role="radio" aria-checked="${d.choice === k}" class="choice ${k} ${d.choice === k ? "sel" : ""}" data-act="m-choose" data-id="${esc(a.id)}" data-choice="${k}"><span class="ic">${M_ICON[k]}</span>${esc(a.options[k])}</button>`).join("")}</div>
+      <div class="choices cards ${d.choice ? "picked" : ""}" role="radiogroup" aria-label="Your vote">${M_ORDER.map((k) => `<button type="button" role="radio" aria-checked="${d.choice === k}" class="choice vcard ${k} ${d.choice === k ? "sel" : ""}" data-act="m-choose" data-id="${esc(a.id)}" data-choice="${k}"><img src="${VOTE_CARD[k]}" alt="" draggable="false"><span class="vc-l"><span class="vc-ic" aria-hidden="true">${M_ICON[k]}</span>${esc(a.options[k])}</span>${d.choice === k ? `<span class="vc-sel" aria-hidden="true">${icon("check")}</span>` : ""}</button>`).join("")}</div>
       ${a.remarksRule === "off" ? "" : `<label class="fl"><span id="m-rl-${esc(a.id)}">${mRemarksLabel(a, d.choice)}</span><textarea name="remarks" data-mdraft="${esc(a.id)}" maxlength="1000" placeholder="Condition, reservation or comment for the record">${esc(d.remarks)}</textarea></label>`}
       <button class="btn primary lg block" type="submit" id="m-submit-${esc(a.id)}" ${!d.choice || needReason ? "disabled" : ""}>${d.choice ? `Submit vote: ${esc(a.options[d.choice])}` : "Choose an option"}</button></form>
       <div class="filters" style="justify-content:space-between;margin-top:10px;font-size:13px;color:var(--muted)">
@@ -1241,7 +1243,7 @@
   function mCardVoted(m, a) {
     const v = a.myVote;
     return `<section class="focus done">${mHead("Voting is open", a, true)}${mAdoptBlock(a)}
-      <div class="ballot ${v.choice}"><div class="ic">${M_ICON[v.choice]}</div><div><div class="muted" style="font-size:13px">Your vote is recorded · ${mTime(v.at)}${v.by && v.by !== S.uid ? ` · by ${esc(nameOf(v.by))}` : ""}</div><div class="v">${esc(a.options[v.choice])}</div>${v.remarks ? `<div class="remark">“${esc(v.remarks)}”</div>` : ""}</div></div>
+      <div class="ballot ${v.choice}"><img class="vc-mini" src="${VOTE_CARD[v.choice]}" alt=""><div><div class="muted" style="font-size:13px">Your vote is recorded · ${mTime(v.at)}${v.by && v.by !== S.uid ? ` · by ${esc(nameOf(v.by))}` : ""}</div><div class="v">${esc(a.options[v.choice])}</div>${v.remarks ? `<div class="remark">“${esc(v.remarks)}”</div>` : ""}</div></div>
       <div class="filters" style="margin-top:14px"><span class="muted" style="font-size:13px">${a.voted != null ? `${a.voted} of ${m.present} have voted. ` : ""}Waiting for voting to close.</span><span class="spacer"></span>
         ${m.settings.allowChange ? `<button class="btn" data-act="m-edit-vote" data-id="${esc(a.id)}">Change our vote</button>` : ""}</div></section>`;
   }
