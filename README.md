@@ -37,6 +37,17 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 
 Only one meeting can be in session at a time. A meeting with recorded votes cannot be deleted.
 
+**Next meeting.** Press **New meeting** (or **New meeting with this agenda** in a meeting's ⋯ menu). The form suggests the next title (for example *2nd* → *3rd Organizing Committee Meeting*) and the same venue. Under **Agenda** it offers to copy the agenda of the most recent meeting, or of any other meeting, or to start empty. Tick the items to copy (All / None). Optionally, it also copies the country screen and projector settings. To add items from an earlier meeting to a meeting that already exists, use **Copy from a meeting** in *Agenda & voting*.
+
+What is copied, and what starts fresh:
+- Every copied item is new: it is pending, with no votes, no remarks and no decision.
+- The title, proposal text, choice set, choice labels and remarks rule are kept.
+- A registration round or skill officials item gets a new list of skills from today's settings.
+- The items that put a round or the officials to the members are not copied, because they are added again from the round or officials item.
+- Attendance is not copied, and the source meeting is not changed.
+
+![New meeting with the agenda copied from the previous meeting](docs/screenshots/new-meeting-copy.png)
+
 ![Country voting screen](docs/screenshots/country-vote.png)
 
 ![Country screen on standby](docs/screenshots/country-standby.png)

@@ -151,3 +151,32 @@ test('central preview, CSV export, closing the meeting, and the activity log', a
   const log = (await central('GET', '/api/state')).data.log.map((l) => l.action);
   for (const a of ['Voted', 'Changed vote', 'Opened voting', 'Closed voting', 'Recorded decision', 'Confirmed attendance', 'Closed meeting']) assert.ok(log.includes(a), a);
 });
+
+test('a new meeting can copy the agenda of an earlier one; copies start fresh', async () => {
+  const src = await meeting(central);
+  assert.equal((await ph('POST', '/api/meetings', { title: '2nd', copyFrom: mid })).status, 403);
+  assert.equal((await central('POST', '/api/meetings', { title: '2nd', copyFrom: mid, items: [] })).status, 400);
+  const r = await central('POST', '/api/meetings', { title: '2nd Organizing Committee Meeting', copyFrom: mid, items: [item1, item2] });
+  assert.equal(r.status, 200); assert.equal(r.data.copied, 2);
+  const m2 = (await central('GET', '/api/state')).data.meetings.find((m) => m.id === r.data.id);
+  assert.deepEqual(m2.agenda.map((a) => a.title), ['Adoption of the agenda', 'Terms of reference']);
+  const tor = m2.agenda[1], old = src.agenda.find((a) => a.id === item2);
+  assert.notEqual(tor.id, item2);
+  assert.equal(tor.status, 'pending'); assert.equal(tor.decision, ''); assert.equal(tor.voted, 0);
+  assert.equal(tor.choiceSet, 'accept'); assert.equal(tor.remarksRule, 'required_dissent'); assert.deepEqual(tor.labels, old.labels);
+  assert.deepEqual(m2.settings, src.settings, 'settings copied');
+  assert.equal(m2.status, 'upcoming'); assert.deepEqual(m2.attendance, {});
+  // the source is untouched
+  assert.equal((await meeting(central)).agenda.find((a) => a.id === item2).status, 'closed');
+  // copy everything (no list), and into an existing meeting
+  const all = await central('POST', '/api/meetings', { title: '3rd', copyFrom: mid, copySettings: false });
+  assert.equal(all.data.copied, 3);
+  const e = (await central('POST', '/api/meetings', { title: 'Empty' })).data.id;
+  assert.equal((await central('POST', `/api/meetings/${e}/agenda/copy`, { from: e })).status, 400);
+  assert.equal((await ph('POST', `/api/meetings/${e}/agenda/copy`, { from: mid })).status, 403);
+  const c = await central('POST', `/api/meetings/${e}/agenda/copy`, { from: mid, items: [info] });
+  assert.equal(c.status, 200); assert.equal(c.data.copied, 1);
+  const me = (await central('GET', '/api/state')).data.meetings.find((m) => m.id === e);
+  assert.equal(me.agenda[0].title, 'Welcome remarks'); assert.equal(me.agenda[0].choiceSet, 'none');
+  for (const id of [r.data.id, all.data.id, e]) assert.equal((await central('DELETE', `/api/meetings/${id}`)).status, 200);
+});
