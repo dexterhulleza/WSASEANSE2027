@@ -46,6 +46,7 @@ const item = async (who) => (await state(who)).meetings.find((m) => m.id === mid
 const sk = (name) => skills.find((s) => s.name === name);
 const PART = { 'Cloud Computing': ['VN', 'PH', 'TH'], Welding: ['VN', 'PH', 'SG', 'MY'], Cooking: ['VN', 'PH', 'TH', 'SG', 'MY', 'ID'], Mechatronics: ['TH', 'VN', 'PH'] };
 const TD = ['VN', 'PH', 'TH', 'SG', 'MY', 'ID', 'BN'];
+const ALL = ['BN', 'ID', 'KH', 'LA', 'MM', 'MY', 'PH', 'SG', 'TH', 'TL', 'VN'];
 
 test('setup: Official Skills with entries, Technical Delegates, a live meeting', async () => {
   assert.equal((await central('POST', '/api/auth/login', { email: 'central@example.org', password: 'central-pass-123' })).status, 200);
@@ -71,7 +72,9 @@ test('the item lists the Official Skills, sector by sector', async () => {
   const it = await item(central);
   assert.equal(it.kind, 'officials');
   assert.deepEqual(it.queue.map((id) => skills.find((s) => s.id === id).name), ['Cloud Computing', 'Mechatronics', 'Welding', 'Cooking']);
-  assert.deepEqual(it.info.eligible, ['BN', 'ID', 'MY', 'PH', 'SG', 'TH', 'VN']);
+  // the draw is per country: every member country is in it, named or not
+  assert.deepEqual([...it.info.eligible].sort(), ALL);
+  assert.deepEqual([...it.info.unnamed].sort(), ['KH', 'LA', 'MM', 'TL']);
   assert.deepEqual(it.info.participants[sk('Welding').id], ['MY', 'PH', 'SG', 'VN']);
   assert.equal(it.info.experts[sk('Cooking').id].PH, 'Rosa Cruz');
 });
@@ -83,14 +86,14 @@ test('the draw: equal shares, neutral where possible, reproducible, logged', asy
   assert.equal((await central('POST', `/api/meetings/${mid}/agenda/${oid}/status`, { status: 'open' })).status, 200);
   assert.equal((await central('POST', url, { action: 'draw' })).status, 200);
   let it = await item(central);
-  const shares = (x) => { const n = Object.fromEntries(TD.map((c) => [c, 0])); for (const id of x.queue) n[x.posts[id].jc]++; return Object.values(n); };
+  const shares = (x) => { const n = Object.fromEntries(ALL.map((c) => [c, 0])); for (const id of x.queue) n[x.posts[id].jc]++; return Object.values(n); };
   assert.ok(Math.max(...shares(it)) - Math.min(...shares(it)) <= 1, 'equal shares');
   const d = it.draws[0];
   assert.equal(d.code.length, 64);
   for (const id of it.queue) if (!d.notNeutral.includes(id)) assert.ok(!d.blocked[id].includes(it.posts[id].jc), 'neutral unless marked');
   assert.equal((await central('POST', url, { action: 'verify' })).data.match, true);
   assert.equal((await central('POST', url, { action: 'draw' })).status, 400, 'a redraw needs a reason');
-  // many draws: always equal; Cooking (only BN is neutral) gets BN whenever BN has a share
+  // many draws: always equal, and as neutral as the shares allow
   for (let k = 0; k < 15; k++) {
     assert.equal((await central('POST', url, { action: 'draw', reason: `test ${k}` })).status, 200);
     it = await item(central);
@@ -104,7 +107,9 @@ test('the draw: equal shares, neutral where possible, reproducible, logged', asy
   assert.equal(it.draws.length, 16);
   // the neutral rule can be switched off; the Chair can change a chair by agreement
   assert.equal((await central('POST', url, { action: 'neutral', on: false })).status, 200);
-  assert.equal((await central('POST', url, { action: 'set-jc', skillId: sk('Welding').id, country: 'KH' })).status, 400, 'no Technical Delegate');
+  assert.equal((await central('POST', url, { action: 'set-jc', skillId: sk('Welding').id, country: 'XX' })).status, 400, 'not a member country');
+  // a country without a registered Technical Delegate can chair; the name follows
+  assert.equal((await central('POST', url, { action: 'set-jc', skillId: sk('Mechatronics').id, country: 'KH' })).status, 200);
   assert.equal((await central('POST', url, { action: 'set-jc', skillId: sk('Welding').id, country: 'PH' })).status, 200);
   it = await item(central);
   assert.deepEqual([it.posts[sk('Welding').id].jc, it.posts[sk('Welding').id].jcBy, it.neutral], ['PH', 'chair', false]);
@@ -168,7 +173,12 @@ test('Chief Expert and Deputy: from the countries taking part, never the same', 
   assert.equal((await central('DELETE', aurl)).status, 409, 'recorded');
   const s = (await state(vn)).skills.find((x) => x.id === sk('Cooking').id);
   assert.deepEqual([s.officials.ce, s.officials.dce], ['VN', 'PH']);
-  assert.equal(s.officialNames.jc, `TD of ${s.officials.jc}`);
+  assert.equal(s.officialNames.jc, TD.includes(s.officials.jc) ? `TD of ${s.officials.jc}` : '');
+  // Mechatronics is chaired by Cambodia, which had no Technical Delegate: the name appears once one is registered
+  const mech = () => state(vn).then((x) => x.skills.find((y) => y.id === sk('Mechatronics').id));
+  assert.deepEqual([(await mech()).officials.jc, (await mech()).officialNames.jc], ['KH', '']);
+  assert.equal((await central('POST', '/api/delegates', { country: 'KH', role: 'td', name: 'TD of KH' })).status, 200);
+  assert.equal((await mech()).officialNames.jc, 'TD of KH');
   assert.equal(s.officialNames.dce, 'Rosa Cruz');
   assert.equal((await central('POST', url, { action: 'reopen-jc' })).status, 409, 'recorded');
 });

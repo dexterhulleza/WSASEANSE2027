@@ -93,7 +93,7 @@ More screenshots: [docs/provisional-registration-session.md](docs/provisional-re
 
 After the registration round, a **Skill officials** agenda item assigns, by consensus and skill by skill, the **Jury Chairperson**, the **Chief Expert** and the **Deputy Chief Expert** of every Official Skill.
 
-- **Jury Chairpersons** are drawn by the system from the countries' Technical Delegates. Every country chairs the same number of juries, give or take one. Where those shares allow, the chair is not from a country taking part in the skill or hosting it; this rule can be switched off in the meeting.
+- **Jury Chairpersons** are drawn by the system **per country**, among all member countries, whether or not their Technical Delegate is registered yet. The country's Technical Delegate chairs the jury; until one is registered the jury shows *name to follow*, and the name appears everywhere as soon as the country registers its Technical Delegate in the Delegation tab. Every country chairs the same number of juries, give or take one. Where those shares allow, the chair is not from a country taking part in the skill or hosting it; this rule can be switched off in the meeting.
 - The meeting can change any chair, then confirms. Each draw has a code that anyone can use to check it, and redraws need a reason.
 - The **Chief Expert** and the **Deputy** are chosen together from the countries taking part in the skill. They are never the same country.
 - The whole list is then **put to the members for adoption** (Adopt / Abstain / Do not adopt), with the list on every ballot. Once the decision is **Approved**, **Record the appointments** saves them on the skills.
