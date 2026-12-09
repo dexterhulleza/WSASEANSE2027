@@ -378,7 +378,7 @@
       if (cur && !mine.length) add("info", "entries", "Add your first entry", `The ${cur} stage is open until ${fmtDate(reg()[cur].close)}.`, "#entries", "Go to entries");
       const noNames = mine.filter((e) => !e.competitors || !e.expert);
       if (noNames.length && (cur === "Definitive" || nx === "Definitive")) add("warn", "entries", `${noNames.length} entr${noNames.length === 1 ? "y needs" : "ies need"} competitor or expert names`, `Names are required at the Definitive stage${cur === "Definitive" ? `, which closes on ${fmtDate(reg().Definitive.close)}` : ""}.`, "#entries", "Add names");
-      if (roles().some((r) => r.id === "td") && !S.delegates.some((d) => d.country === c && d.role === "td")) add("warn", "delegation", "Register your Technical Delegate", `Needed to take part in the Jury Chairperson draw.${delegOpen() ? "" : " Delegation registration is closed; ask the Central Secretariat."}`, "#delegation", "Go to delegation");
+      if (roles().some((r) => r.id === "td") && !S.delegates.some((d) => d.country === c && d.role === "td")) add("warn", "delegation", "Register your Technical Delegate", `Your country is in the Jury Chairperson draw either way; the Technical Delegate's name is shown with any jury your country chairs.${delegOpen() ? "" : " Delegation registration is closed; ask the Central Secretariat."}`, "#delegation", "Go to delegation");
       if (isHost(c)) {
         const ids = new Set(S.skills.filter((s) => s.host === c).map((s) => s.id));
         const pend = S.entries.filter((e) => ids.has(e.skillId) && decisionOf(e) === "Pending");
@@ -718,7 +718,7 @@
     const open = delegOpen(), can = canManageDelegation(c);
     const total = roles().reduce((a, r) => a + (Number(r.max) || 0), 0);
     return `<div class="pagehead"><div><h1>${esc(countryName(c))} delegation</h1>
-      ${intro("Register your country's representatives.", "Each role has a set number of places, decided by the Central Secretariat. The Technical Delegate takes part in the Jury Chairperson draw at the Organizing Committee meeting.")}</div></div>
+      ${intro("Register your country's representatives.", "Each role has a set number of places, decided by the Central Secretariat. The Jury Chairpersons are drawn per country at the Organizing Committee meeting; your Technical Delegate chairs the juries drawn for your country.")}</div></div>
       ${delegBanner()}
       ${statCards([[`${mine.length}<small> / ${total}</small>`, "Registered"], ...roles().map((r) => [`${mine.filter((d) => d.role === r.id).length}<small> / ${esc(r.max)}</small>`, esc(r.name)])])}
       ${roles().map((r) => { const list = mine.filter((d) => d.role === r.id); const full = list.length >= (Number(r.max) || 0);
@@ -1273,7 +1273,7 @@
       const a = open, o = `data-off="${esc(a.id)}"`, tab = "officials", now = `Item ${a.no}: ${a.title}`;
       if (!a.queue.length) return { now, hint: "There are no Official Skills yet.", tab };
       if (!a.jcConfirmed) {
-        if (!(a.draws || []).length) return { label: "Draw the Jury Chairpersons", attrs: `data-act="m-off-draw" ${o}`, ic: "dice", now, hint: "Step 1 of 5. The system draws one Technical Delegate per skill, with equal shares.", tab };
+        if (!(a.draws || []).length) return { label: "Draw the Jury Chairpersons", attrs: `data-act="m-off-draw" ${o}`, ic: "dice", now, hint: "Step 1 of 5. The system draws one country per skill, with equal shares; its Technical Delegate chairs the jury.", tab };
         if (a.queue.every((id) => a.posts[id].jc)) return { label: "Confirm the Jury Chairpersons", attrs: `data-act="m-off-act" data-id="confirm-jc" ${o}`, ic: "check", now, hint: "Step 2 of 5. Change any chair first if the meeting agrees.", tab };
         return { now, hint: "Choose a Jury Chairperson for every skill, then confirm.", tab };
       }
@@ -1768,7 +1768,7 @@
       return `<li><span class="t"><b>${esc(sk.name)}</b><small>${esc(sk.host)} · ${esc(sk.sector || "")}</small><span class="ol">${f("Jury Chair", p.jc)}${f("Chief Expert", p.ce)}${f("Deputy", p.dce)}</span></span></li>`; }).join("")}</ul>`;
     const cell = (c, name) => (c ? `<span class="fx">${flagImg(c, "sm")}<b>${esc(compact ? c : countryName(c))}</b></span>${compact ? "" : `<span class="sub">${esc(name || "Name to come")}</span>`}` : `<span class="muted">—</span>`);
     return `<div class="tablebox"><table class="${compact ? "otab" : ""}"><thead><tr><th>Skill</th><th>Jury Chair${compact ? "" : "person"}</th><th>Chief Expert</th><th>Deputy${compact ? "" : " Chief Expert"}</th></tr></thead><tbody>${(a.queue || []).map((id) => { const sk = rSkill(id), p = a.posts[id] || {};
-      return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)}${compact ? "" : ` · ${(oInfo(a).participants[id] || []).length} countries`}</span></td><td>${cell(p.jc, oTd(a, p.jc))}</td><td>${cell(p.ce, oExpert(a, id, p.ce))}</td><td>${cell(p.dce, oExpert(a, id, p.dce))}${p.agreed === false ? ` <span class="pill">open</span>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+      return `<tr><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)}${compact ? "" : ` · ${(oInfo(a).participants[id] || []).length} countries`}</span></td><td>${cell(p.jc, oTd(a, p.jc) || "name to follow")}</td><td>${cell(p.ce, oExpert(a, id, p.ce))}</td><td>${cell(p.dce, oExpert(a, id, p.dce))}${p.agreed === false ? ` <span class="pill">open</span>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
   }
   function oAdoptPanel(m, a, adoption) {
     const live = m.status === "live", ready = oAgreed(a) === a.queue.length;
@@ -1786,10 +1786,10 @@
   function mOfficials(m) {
     const a = oItem(m), others = m.agenda.filter(isOff);
     const chips = others.length > 1 ? `<div class="filters">${others.map((x) => `<button class="chip" data-act="m-off-pick" data-id="${esc(x.id)}" aria-pressed="${!!a && x.id === a.id}">Item ${x.no}: ${esc(x.title)}${x.recorded ? " ✓" : ""}</button>`).join("")}</div>` : "";
-    if (!a) return `<div class="panel"><h2>Skill officials</h2><p class="muted" style="margin:0">For each Official Skill the meeting assigns, by consensus, a <b>Jury Chairperson</b> (one of the countries' Technical Delegates, drawn by the system so every country chairs the same number of juries), a <b>Chief Expert</b> and a <b>Deputy Chief Expert</b> (chosen together from the countries taking part in the skill).</p>
+    if (!a) return `<div class="panel"><h2>Skill officials</h2><p class="muted" style="margin:0">For each Official Skill the meeting assigns, by consensus, a <b>Jury Chairperson</b> (drawn per country by the system so every country chairs the same number of juries; the country's Technical Delegate chairs, and can be named later), a <b>Chief Expert</b> and a <b>Deputy Chief Expert</b> (chosen together from the countries taking part in the skill).</p>
       <div class="factions"><button class="btn primary" data-act="m-off-new">${icon("plus")} Add skill officials to the agenda</button></div></div>`;
     const inf = oInfo(a), live = m.status === "live", open = a.status === "open", adoption = a.adoptionId ? m.agenda.find((x) => x.id === a.adoptionId) : null, locked = !!a.recorded || !!adoption, sh = oShares(a);
-    const missing = COUNTRIES.filter(([c]) => !inf.eligible.includes(c));
+    const missing = COUNTRIES.filter(([c]) => !(inf.td || {})[c]);
     const head = `<div class="panel"><div class="panel-head"><div><h2>${esc(a.title)}</h2><div class="muted">Item ${a.no} · ${a.queue.length} Official Skill${a.queue.length === 1 ? "" : "s"} · TBD skills get their officials once they become Official</div></div>
       <div class="factions">${mItemPill(a)}${!open && !locked ? `<button class="btn green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Start this item</button>` : ""}
         ${open ? `<button class="btn" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} Pause</button>` : ""}</div></div>${oSteps(a)}</div>`;
@@ -1800,15 +1800,15 @@
     const rows = a.queue.map((id, i) => { const sk = rSkill(id), p = a.posts[id], part = inf.participants[id] || [];
       return `<tr><td class="num">${i + 1}</td><td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)}</span></td>
         <td><span class="jn">${part.map((c) => flagImg(c, "sm")).join("")}</span><span class="sub">${part.length} countr${part.length === 1 ? "y" : "ies"}</span></td>
-        <td>${canJc ? `<select data-change="m-off-jc" data-id="${esc(id)}" aria-label="Jury Chairperson for ${esc(sk.name)}"><option value="">— Choose —</option>${inf.eligible.map((c) => `<option value="${c}" ${p.jc === c ? "selected" : ""}>${esc(countryName(c))} · ${esc(oTd(a, c))}${oNeutral(a, id, c) ? "" : " (takes part / host)"}</option>`).join("")}</select>`
-          : p.jc ? `<b>${esc(countryName(p.jc))}</b><span class="sub">Technical Delegate · ${esc(oTd(a, p.jc) || "not registered")}</span>` : `<span class="muted">—</span>`}</td>
+        <td>${canJc ? `<select data-change="m-off-jc" data-id="${esc(id)}" aria-label="Jury Chairperson for ${esc(sk.name)}"><option value="">— Choose —</option>${inf.eligible.map((c) => `<option value="${c}" ${p.jc === c ? "selected" : ""}>${esc(countryName(c))} · ${esc(oTd(a, c) || "name to follow")}${oNeutral(a, id, c) ? "" : " (takes part / host)"}</option>`).join("")}</select>`
+          : p.jc ? `<b>${esc(countryName(p.jc))}</b><span class="sub">Technical Delegate · ${oTd(a, p.jc) ? esc(oTd(a, p.jc)) : `<i>name to follow</i>`}</span>` : `<span class="muted">—</span>`}</td>
         <td>${oFlagTag(a, id)} ${p.jcBy === "chair" ? `<span class="pill" title="Changed by agreement in the meeting">changed in the meeting</span>` : ""}</td></tr>`; }).join("");
     const shares = inf.eligible.map((c) => `<div class="share ${sh.n[c] > sh.min + 1 || (sh.max - sh.min > 1 && sh.n[c] === sh.max) ? "over" : ""}">${flagImg(c, "sm")}<span class="nm">${esc(countryName(c))}</span><b class="num">${sh.n[c]}${inf.prior[c] ? `<small> incl. ${inf.prior[c]} earlier</small>` : ""}</b></div>`).join("");
     const draw = a.draws && a.draws.length ? a.draws[a.draws.length - 1] : null;
     const jc = `<div class="panel ${!a.jcConfirmed ? "is-open" : ""}"><div class="panel-head"><h2>1 · Jury Chairpersons</h2>
         <div class="factions">${a.jcConfirmed ? `<span class="pill good">Confirmed ${fmtWhen(a.jcConfirmed.at)}</span>${locked ? "" : `<button class="btn small" data-act="m-off-act" data-id="reopen-jc">Reopen</button>`}` : ""}</div></div>
       <label class="switch"><input type="checkbox" data-change="m-off-neutral" ${a.neutral ? "checked" : ""} ${canJc ? "" : "disabled"}><i></i><span><b>Neutral chair</b>: not from a country taking part in the skill or hosting it, wherever the equal shares allow. The meeting can switch this off, or change any chair, before confirming.</span></label>
-      ${missing.length ? `<div class="note warn">Not in the draw, because no Technical Delegate is registered: ${missing.map(([, n]) => esc(n)).join(", ")}. They can register one in the Delegation tab before the draw.</div>` : ""}
+      ${missing.length ? `<div class="note">The draw is per country, so every member country is in it. No Technical Delegate registered yet: ${missing.map(([, n]) => esc(n)).join(", ")}. Their juries show <i>name to follow</i> until they register one in the Delegation tab.</div>` : ""}
       <div class="filters">${canJc ? `<button class="btn ${draw ? "" : "primary"}" data-act="m-off-draw" ${open ? "" : "disabled"} title="${open ? "" : "Start this item first"}">${icon("dice")} ${draw ? "Draw again" : "Draw the Jury Chairpersons"}</button>` : ""}
         ${draw ? `<span class="muted" style="font-size:13px">Draw ${a.draws.length} · ${fmtWhen(draw.at)} · code <code>${esc(draw.code.slice(0, 16))}…</code></span><button class="btn small" data-act="m-off-verify">Check the draw</button>` : ""}
         ${draw && (draw.notNeutral || []).length ? `<span class="pill warn">Not neutral by the draw: ${draw.notNeutral.map((x) => esc(rSkill(x).name)).join(", ")}</span>` : ""}</div>
@@ -1830,7 +1830,7 @@
               : `<div class="ob"><button class="btn small ${p.ce === c ? "primary" : ""}" data-act="m-off-ce" data-id="${esc(cur)}" data-k="ce" data-c="${c}" aria-pressed="${p.ce === c}">Chief Expert</button><button class="btn small ${p.dce === c ? "primary" : ""}" data-act="m-off-ce" data-id="${esc(cur)}" data-k="dce" data-c="${c}" aria-pressed="${p.dce === c}">Deputy</button></div>`}</div>`; }).join("");
         main = `<section class="panel is-open"><div class="sector-tag">${esc(sk.sector || "No sector")}</div>
           <div class="filters" style="align-items:center"><span class="num-badge">${a.queue.indexOf(cur) + 1}</span><h2 style="font-size:24px;margin:0">${esc(sk.name)}</h2>${p.agreed ? `<span class="pill good">Agreed</span>` : `<span class="pill live">Choosing</span>`}</div>
-          <div class="muted" style="font-size:14px">Jury Chairperson: <b>${esc(countryName(p.jc))}</b> · ${esc(oTd(a, p.jc))}. Choose, as agreed in the room, the Chief Expert and the Deputy from the ${part.length} countries taking part. They must be two different countries.</div>
+          <div class="muted" style="font-size:14px">Jury Chairperson: <b>${esc(countryName(p.jc))}</b> · ${esc(oTd(a, p.jc) || "name to follow")}. Choose, as agreed in the room, the Chief Expert and the Deputy from the ${part.length} countries taking part. They must be two different countries.</div>
           <div class="otiles">${tiles || `<div class="note warn">No country has an active entry in this skill.</div>`}</div>
           <div class="factions">${locked ? "" : p.agreed ? `<button class="btn" data-act="m-off-unagree" data-id="${esc(cur)}">Change</button>` : `<button class="btn primary" data-act="m-off-agree" data-id="${esc(cur)}" ${p.ce && (p.dce || part.length < 2) ? "" : "disabled"}>${icon("check")} Agreed · next skill</button>`}</div></section>`;
       } else main = `<section class="panel"><h2>2 · Chief Expert and Deputy</h2><p class="muted" style="margin:0">${oAgreed(a)} of ${a.queue.length} skills agreed. ${open ? "Pick a skill on the left to show its participating countries to the room." : "Start this item to call the skills."}</p></section>`;
@@ -1844,7 +1844,7 @@
   function mCardOfficials(m, a) {
     const inf = oInfo(a), me = m.me, cur = a.current && a.posts[a.current] ? a.current : null;
     const chairs = a.queue.filter((id) => a.posts[id].jc === me);
-    const mine = chairs.length ? `<div class="note" style="margin-top:12px">${a.jcConfirmed ? "Your Technical Delegate chairs" : "By the draw, your Technical Delegate would chair"}: <b>${chairs.map((id) => esc(rSkill(id).name)).join(", ")}</b>.</div>` : "";
+    const mine = chairs.length ? `<div class="note" style="margin-top:12px">${a.jcConfirmed ? "Your country chairs" : "By the draw, your country would chair"}: <b>${chairs.map((id) => esc(rSkill(id).name)).join(", ")}</b>.${S.delegates.some((d) => d.role === "td") ? "" : ` Your Technical Delegate chairs ${chairs.length === 1 ? "this jury" : "these juries"}: register one in the <a href="#delegation">Delegation</a> tab so the name is shown.`}</div>` : "";
     if (cur) {
       const sk = rSkill(cur), p = a.posts[cur], part = inf.participants[cur] || [];
       return `<section class="focus"><div class="f-eyebrow live-dot">${esc(sk.sector || "Skill officials")}</div><h1 class="f-title">${esc(sk.name)}</h1>
@@ -1855,7 +1855,7 @@
     }
     const drawn = a.queue.some((id) => a.posts[id].jc);
     return `<section class="focus"><div class="f-eyebrow live-dot">Skill officials</div><h1 class="f-title">${a.jcConfirmed ? "Jury Chairpersons confirmed" : drawn ? "Draw of the Jury Chairpersons" : "Jury Chairpersons will be drawn"}</h1>
-      <p class="muted" style="margin:0">${drawn ? "Every country chairs the same number of juries, give or take one." : "The system draws them among the Technical Delegates so that every country chairs the same number of juries."}</p>
+      <p class="muted" style="margin:0">${drawn ? "Every country chairs the same number of juries, give or take one." : "The system draws them per country, among all member countries, so that every country chairs the same number of juries. Each country's Technical Delegate chairs its juries."}</p>
       ${drawn ? `<ul class="mini" style="padding:0;margin-top:10px">${a.queue.map((id) => { const c = a.posts[id].jc; return `<li class="${c === me ? "now" : ""}"><span class="t">${esc(rSkill(id).name)}<small>${esc(rSkill(id).host)}</small></span>${c ? `<span class="fx">${flagImg(c, "sm")}${esc(c)}</span>` : ""}</li>`; }).join("")}</ul>` : `<div class="pulse-ring"></div>`}${mine}</section>`;
   }
   function viewProjectorOfficials(m, a, head) {
@@ -1868,7 +1868,7 @@
     }
     const drawn = a.queue.some((id) => a.posts[id].jc), sh = oShares(a), draw = a.draws && a.draws[a.draws.length - 1];
     if (!drawn) return `<div class="projector">${head}<div><div class="sub">Skill officials · ${a.queue.length} Official Skills</div><h1>Draw of the Jury Chairpersons</h1></div>
-      <div class="sub" style="font-size:22px">Among the Technical Delegates of ${inf.eligible.length} countries. Every country chairs the same number of juries, give or take one.</div></div>`;
+      <div class="sub" style="font-size:22px">Drawn per country, among ${inf.eligible.length} member countries. Every country chairs the same number of juries, give or take one.</div></div>`;
     return `<div class="projector">${head}<div class="ptop"><div><div class="sub">Skill officials · ${a.jcConfirmed ? "Confirmed" : "Drawn, to be confirmed"}${a.neutral ? " · neutral chair where the shares allow" : ""}</div><h1>Jury Chairpersons</h1></div></div>
       <div class="pjc"><div class="psum" style="columns:2 420px">${a.queue.map((id) => { const c = a.posts[id].jc; return `<div class="ps ${oNeutral(a, id, c) ? "ok" : "tbd"}" style="grid-template-columns:minmax(0,1fr) auto"><div class="nm"><b>${esc(rSkill(id).name)}</b><small>${esc(rSkill(id).host)} · ${esc(rSkill(id).sector || "")}</small></div><div class="who">${c ? flagImg(c, "sm") : ""} <b>${esc(countryName(c) || "–")}</b><small>${esc(oTd(a, c))}</small></div></div>`; }).join("")}</div>
         <div class="box"><div class="sub" style="font-size:15px;margin-bottom:8px">Juries per country</div>${inf.eligible.map((c) => `<div class="bal"><span>${flagImg(c, "sm")} ${esc(countryName(c))}</span><b>${sh.n[c]}</b></div>`).join("")}

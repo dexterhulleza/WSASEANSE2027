@@ -1351,8 +1351,10 @@ route('POST', '/api/meetings/:id/agenda/:item/late', ({ user, params, body }) =>
 /* ================================================================== SKILL OFFICIALS
    An agenda item of kind 'officials'. For each Official Skill the meeting assigns,
    by consensus, a Jury Chairperson, a Chief Expert and a Deputy Chief Expert.
-   - Jury Chairperson: one of the member countries' Technical Delegates. The system
-     draws them so that every country chairs the same number of juries (shares differ
+   - Jury Chairperson: drawn per country among all member countries, whether or not
+     their Technical Delegate is registered yet; the country's Technical Delegate
+     chairs the jury and the name follows once registered. The system draws them
+     so that every country chairs the same number of juries (shares differ
      by at most one, counting juries chaired from earlier draws). Where the equal
      shares allow, the chair is not from a country taking part in the skill or hosting
      it (the "neutral chair" rule, which the Chair can switch off). The Chair may then
@@ -1384,7 +1386,8 @@ function officialsInfo(it) {
     experts[id] = {}; for (const e of mine) if (e.expert && !experts[id][e.country]) experts[id][e.country] = e.expert;
     hosts[id] = sk.host || '';
   }
-  return { eligible: memberCodes().filter((c) => td[c]), td, participants, experts, hosts, prior: priorChairs(it) };
+  // the draw is per country: every member country takes part, named or not
+  return { eligible: memberCodes(), td, unnamed: memberCodes().filter((c) => !td[c]), participants, experts, hosts, prior: priorChairs(it) };
 }
 // juries already chaired from appointments recorded outside this item: carried into the equal share
 function priorChairs(it) {
@@ -1453,7 +1456,6 @@ route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body 
     if (it.jcConfirmed) fail(409, 'The Jury Chairpersons are confirmed. Reopen them to draw again.');
     if (it.status !== 'open') fail(409, 'Start this agenda item first, so the draw happens in the meeting.');
     if (!it.queue.length) fail(409, 'There are no Official Skills to assign.');
-    if (!info.eligible.length) fail(409, 'No country has a Technical Delegate registered.');
     const reason = str(body.reason, 300);
     if (it.draws.length && !reason) fail(400, 'Give the reason for drawing again.');
     const inputs = { code: crypto.randomBytes(32).toString('hex'), skills: [...it.queue], countries: info.eligible, prior: info.prior, neutral: !!it.neutral,
@@ -1469,7 +1471,7 @@ route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body 
   } else if (act === 'set-jc') {
     if (it.jcConfirmed) fail(409, 'The Jury Chairpersons are confirmed. Reopen them to change one.');
     const id = str(body.skillId, 80), p = needSkill(id), c = str(body.country, 4);
-    if (!info.eligible.includes(c)) fail(400, 'Choose a country with a Technical Delegate registered.');
+    if (!info.eligible.includes(c)) fail(400, 'Choose a member country.');
     p.jc = c; p.jcBy = 'chair'; what = `Jury Chairperson for ${skillName(id)}: ${c} (agreed in the meeting)`;
   } else if (act === 'confirm-jc') {
     const missing = it.queue.filter((id) => !it.posts[id].jc);
