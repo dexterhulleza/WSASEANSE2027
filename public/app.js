@@ -1295,13 +1295,8 @@
     if (und) return { label: `Record the decision on item ${und.no}`, attrs: `data-act="m-tab" data-id="agenda" data-scroll="${esc(und.id)}"`, ic: "edit", now: `Item ${und.no}: voting closed`, hint: "Choose the Committee's decision under the item.", tab: "agenda" };
     for (const it of m.agenda.filter((x) => isRound(x) && x.confirmed)) {
       const r = `data-round="${esc(it.id)}"`, late = it.late || [];
-      for (const b of (it.lateBatches || []).filter((y) => !y.applied && !y.rejected)) { const ad = m.agenda.find((y) => y.id === b.adoptionId);
-        if (ad && ad.status === "closed" && ad.decision === "approved") return { label: `Apply the ${b.changes.length} late change${b.changes.length === 1 ? "" : "s"}`, attrs: `data-act="m-late-batch" data-batch="${esc(b.id)}" data-action="apply" ${r}`, ic: "check", now: `Item ${ad.no}: late changes adopted`, hint: "Creates or withdraws the entries and updates the skills' status.", tab: "round" };
-        if (ad && ad.status === "closed" && ad.decision) return { label: "Close the late changes as not adopted", attrs: `data-act="m-late-batch" data-batch="${esc(b.id)}" data-action="reject" ${r}`, ic: "x", now: `Item ${ad.no}: late changes not adopted`, hint: "The entries stay as they were.", tab: "round" }; }
       const req = late.filter((x) => x.status === "requested");
       if (req.length) return { label: `Review ${req.length} late change request${req.length === 1 ? "" : "s"}`, attrs: `data-act="m-tab" data-id="round" ${r}`, ic: "arrow", now: "Late change requested", hint: req.map((x) => `${countryName(x.country)}: ${rSkill(x.skillId).name}`).join(" · "), tab: "round" };
-      const ag = late.filter((x) => x.status === "agreed");
-      if (ag.length) return { label: `Put ${ag.length} late change${ag.length === 1 ? "" : "s"} to the members`, attrs: `data-act="m-late-adopt" ${r}`, ic: "arrow", now: "Late changes agreed", hint: "The members adopt them by vote.", tab: "round" };
     }
     for (const it of m.agenda.filter(isRound)) { const ad = it.adoptionId && m.agenda.find((x) => x.id === it.adoptionId);
       if (ad && ad.status === "closed" && ad.decision === "approved" && !it.confirmed) return { label: "Create the Provisional entries", attrs: `data-act="m-round-confirm" data-round="${esc(it.id)}"`, ic: "check", now: `Item ${it.no}: adopted by the members`, hint: "Creates the entries and sets each skill to Official or TBD.", tab: "round" }; }
@@ -1549,7 +1544,6 @@
   }
   function mAdoptBlock(a) {
     if (!a.adoptionOf || !a.results) return "";
-    if (a.results.kind === "late") return `<div class="adopt"><div class="k">Late changes for adoption</div>${lateTable(a.results.changes, null, false)}</div>`;
     if (a.results.kind === "officials") return `<div class="adopt"><div class="k">List for adoption: Jury Chairperson, Chief Expert and Deputy per skill</div>${oTable(a.results, true)}</div>`;
     const g = M.rgroup === "country" ? "country" : "skill";
     return `<div class="adopt"><div class="k">Summary for adoption</div>${rGroupChips(g, false)}${rSummary(a.results, g, true)}</div>`;
@@ -1689,8 +1683,9 @@
   }
 
   /* ---------- late changes after a confirmed round ---------- */
-  const LATE_STATUS = { requested: ["Requested", "warn"], agreed: ["Agreed by the Chair", "info"], voting: ["With the members", "info"], applied: ["Applied", "good"], declined: ["Declined", ""], rejected: ["Not adopted", "bad"] };
+  const LATE_STATUS = { requested: ["Waiting for the Chair", "warn"], applied: ["Agreed and applied", "good"], declined: ["Declined", ""] };
   const latePill = (s) => `<span class="pill ${(LATE_STATUS[s] || ["", ""])[1]}">${esc((LATE_STATUS[s] || [s])[0])}</span>`;
+  const lateAppliedText = (r, sk) => `Applied: ${r.created} entr${r.created === 1 ? "y" : "ies"} created, ${r.withdrawn} withdrawn${r.status ? ` · ${sk ? sk.name : "the skill"} is now ${r.status === "Official" ? "an Official Skill" : r.status}` : ""}`;
   const lateFromTo = (sk, x) => `${esc(rAns(sk, x.before) || "No answer")} → <b>${esc(rAns(sk, x))}</b>`;
   function lateEffectHtml(e) {
     if (!e) return "";
@@ -1708,39 +1703,27 @@
   }
   function mLatePanel(m, it) {
     const late = it.late || [], live = m.status === "live", r = `data-round="${esc(it.id)}"`;
-    const req = late.filter((x) => x.status === "requested"), agreed = late.filter((x) => x.status === "agreed");
-    const open = (it.lateBatches || []).filter((b) => !b.applied && !b.rejected), done = late.filter((x) => ["applied", "declined", "rejected"].includes(x.status));
+    const req = late.filter((x) => x.status === "requested"), done = late.filter((x) => x.status !== "requested").sort((p, q) => (q.decidedAt || q.at) - (p.decidedAt || p.at));
     const act = (x, a, label, cls = "") => `<button class="btn small ${cls}" data-act="m-late-act" data-id="${esc(x.id)}" data-action="${a}" ${r}>${label}</button>`;
-    const batches = open.map((b) => { const ad = m.agenda.find((a) => a.id === b.adoptionId) || {}, list = late.filter((x) => b.changes.includes(x.id));
-      const decided = ad.status === "closed" && ad.decision;
-      return `<div class="panel is-open" style="box-shadow:none"><div class="panel-head"><h3>With the members · item ${ad.no || "?"}</h3>${mItemPill(ad)}</div>
-        ${lateTable(list, null, false)}
-        <div class="factions">${!decided ? `<span class="muted">${ad.status === "open" ? `Voting is open: ${ad.voted} of ${m.present} voted.` : ad.status === "closed" ? "Record the Committee's decision on the item." : "Open voting on the item in Agenda & voting."}</span>${ad.status === "pending" ? `<button class="btn" data-act="m-item-status" data-id="${esc(ad.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Open voting</button>` : ""}`
-          : ad.decision === "approved" ? `<button class="btn primary" data-act="m-late-batch" data-batch="${esc(b.id)}" data-action="apply" ${r}>${icon("check")} Apply the ${list.length} change${list.length === 1 ? "" : "s"}</button>`
-          : `<span class="muted">Decision: ${esc(M_DECISION[ad.decision] || ad.decision)}.</span><button class="btn" data-act="m-late-batch" data-batch="${esc(b.id)}" data-action="reject" ${r}>Close as not adopted</button>`}</div></div>`; }).join("");
     return `<div class="panel" id="late-panel"><div class="panel-head"><div><h2>Late changes ${req.length ? `<span class="pill warn">${req.length} new</span>` : ""}</h2>
-        <div class="muted" style="font-size:14px;max-width:72ch">After the round is confirmed, a present country can ask to join a skill, change its number of competitors, or withdraw. The Chair agrees or declines each request; the members adopt the agreed changes by vote; then the entries and the skill's status are updated.</div></div>
+        <div class="muted" style="font-size:14px;max-width:72ch">After the round is confirmed, a present country can ask to join a skill, change its number of competitors, or withdraw. The Chair agrees or declines each request. Agreeing applies it at once: the country's Provisional entries are created or withdrawn, and the skill becomes Official or TBD under the rule adopted with the round. There is no members' vote.</div></div>
         <div class="factions"><button class="btn" data-act="m-late-new" ${r} ${live ? "" : "disabled"} title="${live ? "" : "The meeting must be in session"}">${icon("plus")} Record a change for a country</button></div></div>
-      ${req.length ? `<h3>Requests to review</h3>${lateTable(req, (x) => `${act(x, "decline", "Decline")} ${act(x, "agree", `${icon("check")} Agree`, "primary")}`, false)}` : ""}
-      ${agreed.length ? `<h3>Agreed, to put to the members</h3>${lateTable(agreed, (x) => act(x, "decline", "Set aside"), false)}
-        <div class="factions"><button class="btn primary" data-act="m-late-adopt" ${r}>Put ${agreed.length} change${agreed.length === 1 ? "" : "s"} to the members</button></div>` : ""}
-      ${batches}
-      ${!req.length && !agreed.length && !open.length ? emptyHint("No late changes waiting.", "Requests from countries appear here as they arrive.") : ""}
-      ${done.length ? `<details class="how"><summary>Settled (${done.length})</summary><div>${lateTable(done, (x) => (x.status === "declined" ? act(x, "reopen", "Reopen") : ""), true)}</div></details>` : ""}</div>`;
+      ${req.length ? `<h3>Requests to review</h3>${lateTable(req, (x) => `${act(x, "decline", "Decline")} ${act(x, "agree", `${icon("check")} Agree and apply`, "primary")}`, false)}` : emptyHint("No late changes waiting.", "Requests from countries appear here as they arrive.")}
+      ${done.length ? `<details class="how"><summary>Decided (${done.length})</summary><div>${lateTable(done, (x) => (x.status === "declined" ? act(x, "reopen", "Reopen") : ""), true)}</div></details>` : ""}</div>`;
   }
   function mLateForm(m, central) {
     const L = central ? null : m.late, it = central ? rItem(m) : null;
     const queue = central ? it.queue : L.queue, cur = (id) => (central ? null : L.mine[id]);
     const present = central ? COUNTRIES.filter(([c]) => (m.attendance[c] || {}).present) : [];
     formSheet(central ? "Record a late change" : "Ask for a late change", `${m.title} · item ${central ? it.no : L.no}`, `<form class="f" data-form="m-late" data-id="${esc(m.id)}" data-item="${esc(central ? it.id : L.item)}">
-      <p class="muted" style="margin:0">${central ? "Record a change a country asked for in the room. It is marked as agreed by the Chair, ready to put to the members." : "The Chair reviews your request in the meeting. If agreed, it goes to the members for adoption; your entries are then created or withdrawn to match."}</p>
+      <p class="muted" style="margin:0">${central ? "Record a change a country asked for in the room. It counts as agreed by the Chair and applies at once: the country's entries are created or withdrawn, and the skill's status is updated." : "The Chair reviews your request in the meeting. If the Chair agrees, it applies at once: your entries are created or withdrawn to match."}</p>
       ${central ? `<label class="fl">Country<select name="country" required><option value="">Choose a present country…</option>${present.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("")}</select></label>` : ""}
       <label class="fl">Skill<select name="skillId" required data-change="m-late-skill"><option value="">Choose a skill…</option>${rGroups({ queue }).map((g) => `<optgroup label="${esc(g.sector)}">${g.ids.map((id) => { const sk = rSkill(id), x = central ? null : cur(id); return `<option value="${esc(id)}" data-team="${rTeam(sk) ? 1 : 0}">${esc(sk.name)} (${esc(sk.host)})${central ? "" : ` · now: ${esc(rAns(sk, x) || "no answer")}`}</option>`; }).join("")}</optgroup>`).join("")}</select></label>
       <fieldset class="fl" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:13px;margin-bottom:6px">${central ? "The country's answer" : "Our answer"}</legend>
         <div class="late-ch">${[["0", "Not joining", "Withdraw from the skill"], ["1", "Join with 1", "1 competitor, or 1 team"], ["2", "Join with 2", "2 competitors (individual skills only)"]].map(([v, l, h]) => `<label class="radio"><input type="radio" name="answer" value="${v}" required><span><b>${l}</b><small>${h}</small></span></label>`).join("")}</div></fieldset>
-      <label class="fl">Reason <small>optional, shown to the Chair and the members</small><textarea name="reason" maxlength="300" placeholder="e.g. Our competitor was confirmed after the round"></textarea></label>
+      <label class="fl">Reason <small>optional, shown to the Chair</small><textarea name="reason" maxlength="300" placeholder="e.g. Our competitor was confirmed after the round"></textarea></label>
       <p class="err" id="form-err" hidden></p>
-      <div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">${central ? "Record as agreed" : "Send to the Chair"}</button></div></form>`);
+      <div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">${central ? "Record and apply" : "Send to the Chair"}</button></div></form>`);
   }
   function mLateCountry(m, me) {
     const L = m.late; if (!L) return "";
@@ -2045,13 +2028,9 @@
     if (a === "m-late-cancel") { const L = m.late; if (await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(L.item)}/late`, { action: "cancel", id }, "Request withdrawn")) render(true); return; }
     if (a === "m-late-act") { const it = rItem(m), x = (it.late || []).find((y) => y.id === id), sk = x && rSkill(x.skillId), act = t.dataset.action;
       if (act === "decline" && !(await ask({ title: `Decline the change for ${countryName(x.country)}?`, body: `${countryName(x.country)} keeps ${rAns(sk, x.before) || "no entry"} in ${sk.name}. The country sees that the request was declined; you can reopen it later.`, ok: "Decline", danger: true }))) return;
-      await api("POST", `${iurl(it.id)}/late`, { action: act, id }, { agree: "Agreed", decline: "Declined", reopen: "Reopened" }[act]); return; }
-    if (a === "m-late-adopt") { const it = rItem(m), n = (it.late || []).filter((x) => x.status === "agreed").length;
-      if (await api("POST", `${iurl(it.id)}/late`, { action: "adopt" }, `${n} late change${n === 1 ? "" : "s"} put to the members`)) render(true); return; }
-    if (a === "m-late-batch") { const it = rItem(m), b = (it.lateBatches || []).find((x) => x.id === t.dataset.batch), n = b ? b.changes.length : 0, act = t.dataset.action;
-      if (act === "apply" && !(await ask({ title: `Apply ${n} late change${n === 1 ? "" : "s"}?`, body: "The members adopted them. Provisional entries are created or withdrawn to match each change, and each skill concerned is classified again (Official or TBD) under the rule adopted with the round.", ok: `Apply ${n} change${n === 1 ? "" : "s"}` }))) return;
-      const r = await api("POST", `${iurl(it.id)}/late`, { action: act, batch: t.dataset.batch }, act === "reject" ? "Closed as not adopted" : "");
-      if (r && act === "apply") { const st = Object.entries(r.statuses || {}); toast(`${r.created} entr${r.created === 1 ? "y" : "ies"} created, ${r.withdrawn} withdrawn${st.length ? ` · ${st.map(([sid, s2]) => `${rSkill(sid).name} now ${s2}`).join(", ")}` : ""}`); }
+      if (act === "agree" && !(await ask({ title: `Agree and apply the change for ${countryName(x.country)}?`, body: `${sk.name}: ${rAns(sk, x.before) || "no answer"} → ${rAns(sk, x)}. ${x.join ? "Provisional entries are created to match" : "The country's entries in the skill are withdrawn"}, and the skill is classified again (Official or TBD) under the rule adopted with the round. There is no members' vote.`, ok: "Agree and apply" }))) return;
+      const r = await api("POST", `${iurl(it.id)}/late`, { action: act, id }, act === "agree" ? "" : { decline: "Declined", reopen: "Reopened" }[act]);
+      if (r && r.applied) toast(lateAppliedText(r.applied, sk));
       return; }
     if (a === "m-rollcall") { await api("PUT", `/api/meetings/${mid}`, { attendanceOpen: true }, "Roll call opened"); return; }
     if (a === "m-full") { M.full = true; render(true); return; }
@@ -2160,7 +2139,8 @@
       if (!ans) return fieldErr(form, "answer", "Choose an answer.");
       if (team && ans === "2") return fieldErr(form, "answer", "A team skill takes 1 team per country.");
       const body = { action: "request", skillId: v("skillId"), join: ans !== "0", count: Number(ans), reason: v("reason"), ...(v("country") ? { country: v("country") } : {}) };
-      if (await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(item)}/late`, body, S.isCentral ? "Late change recorded as agreed" : "Request sent to the Chair")) { closeModal(); render(true); }
+      const r = await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(item)}/late`, body, S.isCentral ? "" : "Request sent to the Chair");
+      if (r) { closeModal(); if (r.applied) toast(lateAppliedText(r.applied, rSkill(body.skillId))); render(true); }
       return;
     }
     if (kind === "m-notice") return api("PUT", `/api/meetings/${mid}`, { notice: v("notice") }, v("notice") ? "Notice sent" : "Notice cleared");
