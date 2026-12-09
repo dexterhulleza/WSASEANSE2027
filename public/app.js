@@ -47,10 +47,11 @@
     skills: [], entries: [], stats: {}, totals: { entries: 0, countries: 0 }, delegates: [], hosts: {}, users: [], people: {}, log: [], meetings: [],
     actingAs: "", view: "skills", authView: "login", newPw: null, pwPrompted: false, deferred: false,
     filter: { host: "all", status: "active", q: "" }, openSkill: null, pendingDel: null,
+    sub: { central: "overview", host: "skills" }, moreStats: false, conn: "connecting", synced: 0, dirty: null, big: false, narrow: false,
   };
   Object.defineProperty(S, "isCentral", { get() { return !!(S.me && S.me.status === "active" && S.me.role === "central"); } });
   Object.defineProperty(S, "uid", { get() { return (S.me && S.me.id) || null; } });
-  try { S.actingAs = localStorage.getItem("ws27-acting") || ""; } catch (e) {}
+  try { S.actingAs = localStorage.getItem("ws27-acting") || ""; S.big = localStorage.getItem("ws27-big") === "1"; } catch (e) {}
 
   /* ---------- helpers ---------- */
   const $ = (s) => document.querySelector(s);
@@ -62,7 +63,13 @@
   const countryName = (c) => (c === "CENTRAL" ? "Central Secretariat" : CN[c] || c || "—");
   const nameOf = (id) => (id && id === S.uid ? "You" : (id && S.people[id]) || "Someone");
   const asLabel = (a) => { a = String(a || ""); if (a.startsWith("CENTRAL")) { const c = a.split(":")[1]; return c ? `Central for ${countryName(c)}` : "Central Secretariat"; } return countryName(a); };
-  function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2800); }
+  function toast(msg, o = {}) {
+    const t = $("#toast"); clearTimeout(toast.t);
+    t.innerHTML = `<span>${esc(msg)}</span>${o.undo ? `<button type="button" class="tbtn" data-toast="undo">Undo</button>` : ""}<button type="button" class="tx" data-toast="x" aria-label="Dismiss">${icon("x")}</button>`;
+    t.hidden = false;
+    t.onclick = (e) => { const b = e.target.closest("[data-toast]"); if (!b) return; t.hidden = true; clearTimeout(toast.t); if (b.dataset.toast === "undo" && o.undo) o.undo(); };
+    toast.t = setTimeout(() => { t.hidden = true; }, o.undo ? 8000 : Math.max(4000, Math.min(9000, String(msg).length * 70)));
+  }
 
   const member = () => (S.me && S.me.status === "active" && S.me.role === "country" && S.me.country ? { country: S.me.country } : null);
   const myCountry = () => (S.isCentral ? S.actingAs : (member() && member().country) || "");
@@ -179,7 +186,7 @@
         skills: d.skills || [], hosts: d.hosts || {}, stats: d.stats || {}, totals: d.totals || { entries: 0, countries: 0 },
         entries: d.entries || [], delegates: d.delegates || [], people: d.people || {}, users: d.users || [], log: d.log || [], meetings: d.meetings || [],
       });
-      S.ready = true; syncLogo(); mAlert(); render(true);
+      S.ready = true; S.synced = Date.now(); syncLogo(); mAlert(); render(true);
       if (S.isCentral && S.view === "meetings" && M.tab === "country") mLoadPreview();
       if (S.me && S.me.mustChange && !S.pwPrompted && $("#modal").hidden) { S.pwPrompted = true; passwordForm(true); }
     } catch (e) { S.ready = true; render(true); }
@@ -189,16 +196,269 @@
     if (es || !S.me) return;
     es = new EventSource("/api/events");
     es.addEventListener("change", () => { clearTimeout(rt); rt = setTimeout(scheduleRefresh, 250); });
+    es.onopen = () => { const was = S.conn; S.conn = "live"; updateNet(); if (was === "down") refresh(); };
+    es.onerror = () => { S.conn = "down"; updateNet(); if (es && es.readyState === 2) { stopLive(); setTimeout(() => { if (S.me) startLive(); }, 3000); } };
   }
   function stopLive() { if (es) { es.close(); es = null; } }
   function busyTyping() { const a = document.activeElement; return !!(a && a.matches("input, select, textarea") && (a.closest("#main form") || a.closest("#modal"))); }
-  function scheduleRefresh() { if (busyTyping() || !$("#modal").hidden) { S.deferred = true; return; } S.deferred = false; refresh(); }
+  function scheduleRefresh() { if (busyTyping() || !$("#modal").hidden || S.dirty || !$("#dialog").hidden) { S.deferred = true; return; } S.deferred = false; refresh(); }
   function resolveNames() {}
   const flagOf = (c) => ((S.settings && S.settings.flags) || {})[c];
   const flagSrc = (c) => { const f = flagOf(c); return f ? `/api/flags/${c}?v=${encodeURIComponent(f.id)}` : ""; };
   const flagImg = (c, cls = "") => (flagOf(c) ? `<img class="flag ${cls}" src="${flagSrc(c)}" alt="Flag of ${esc(countryName(c))}">` : `<span class="cc ${cls === "lg" ? "lg" : ""}">${esc(c)}</span>`);
   const logoSrc = () => { const b = (S.settings && S.settings.branding) || {}; return `/api/branding/logo${b.logoId ? `?v=${encodeURIComponent(b.logoId)}` : S.logoBust ? `?v=${S.logoBust}` : ""}`; };
   function syncLogo() { const img = $("#brand-logo"); const src = logoSrc(); if (img && img.getAttribute("src") !== src) img.setAttribute("src", src); }
+
+
+  /* ---------- UI kit: icons, dialogs, menus, toasts, hints ---------- */
+  // one simple stroke icon set, the same on every device (replaces emoji)
+  const ICON_PATHS = {
+    home: '<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/>',
+    skills: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+    entries: '<path d="M9 3.5h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="M8.5 11.5h7M8.5 15.5h5"/>',
+    delegation: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2A6.5 6.5 0 0 1 21.5 20"/>',
+    host: '<path d="M4 21V6l8-3 8 3v15"/><path d="M9.5 21v-5h5v5M8 8.5h.01M12 8.5h.01M16 8.5h.01M8 12.5h.01M12 12.5h.01M16 12.5h.01"/>',
+    meetings: '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    central: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M2.5 12h3M18.5 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/>',
+    more: '<circle cx="5" cy="12" r="1.7" class="f"/><circle cx="12" cy="12" r="1.7" class="f"/><circle cx="19" cy="12" r="1.7" class="f"/>',
+    up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    trash: '<path d="M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+    dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.3" class="f"/><circle cx="12" cy="12" r="1.3" class="f"/><circle cx="15.5" cy="15.5" r="1.3" class="f"/>',
+    download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', external: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
+    play: '<path d="M7 4.5v15l12-7.5z" class="f"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1.5" class="f"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M5 12.5l4.5 4.5L19 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 17h.01"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>', logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+    text: '<path d="M4 7V5h10v2M9 5v14M7 19h4M14 12v-1h7v1M17.5 11v8M16 19h3"/>', screen: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/>',
+    keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>',
+    print: '<path d="M7 9V3.5h10V9M7 17H4.5V9h15v8H17"/><path d="M7 14h10v6.5H7z"/>', flag: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  };
+  const icon = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON_PATHS[n] || ""}</svg>`;
+  // an icon-only button always carries a visible tooltip and an accessible name
+  const iconBtn = (n, label, attrs) => `<button type="button" class="icon-btn" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}>${icon(n)}</button>`;
+
+  // relative time for "last sign-in" and similar
+  function fmtAgo(t) {
+    if (!t) return "";
+    const s = Math.round((Date.now() - t) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    if (s < 86400 * 7) { const d = Math.floor(s / 86400); return `${d} day${d === 1 ? "" : "s"} ago`; }
+    return fmtWhen(t);
+  }
+  const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  // "Thursday 8 January 2027": shown under every date field, so a swapped day and month is visible
+  function dateWords(s) { if (!/^\d{4}-\d{2}-\d{2}$/.test(s || "")) return ""; const [y, m, d] = s.split("-").map(Number); const dt = new Date(Date.UTC(y, m - 1, d)); return `${DAYS[dt.getUTCDay()]} ${d} ${MONTHS[m - 1]} ${y}`; }
+  function syncDateWords(root) {
+    (root || document).querySelectorAll('input[type="date"]').forEach((el) => {
+      let w = el.nextElementSibling;
+      if (!w || !w.classList.contains("dw")) { w = document.createElement("small"); w.className = "dw"; w.setAttribute("aria-live", "polite"); el.after(w); }
+      w.textContent = el.value ? dateWords(el.value) : "No date set";
+    });
+  }
+
+  // terms explained where they appear: a small "?" that opens a one-line explanation
+  const TERMS = {
+    c13: ["C1–C3", "The competition days: C1 is the first day and C3 the last."],
+    minmax: ["Min–Max", "The fewest and the most entries the host accepts in this skill."],
+    places: ["Places left", "How many more entries fit before the host's maximum is reached."],
+    against: ["Against min/max", "How the active entries compare with the host's minimum and maximum. Below minimum: more entries are needed. Above maximum: not every entry fits."],
+    status: ["Status", "Proposed: being prepared. Official Skill: meets the minimum participation rule. TBD: to be decided (more entries, Demo Skill or Withdrawn). Demo Skill: runs as a demonstration only. Withdrawn: will not run."],
+    stage: ["Stage", "How firm an entry is: Interest (may enter), then Provisional (likely to enter), then Definitive (final, with names)."],
+    decision: ["Decision", "The host or the Central Secretariat records each entry: Pending, Accepted, Reserve (waiting list) or Withdrawn."],
+    rule: ["General rule", "The minimum participation for an Official Skill, set by the Central Secretariat. Skills below it are TBD."],
+    quorum: ["Quorum", "The number of member countries that must be present for decisions."],
+  };
+  const tip = (k) => { const t = TERMS[k]; return t ? `<details class="pop tip"><summary aria-label="What does ${esc(t[0])} mean?" title="What does this mean?">?</summary><div class="popbox" role="note"><b>${esc(t[0])}</b>${esc(t[1])}</div></details>` : ""; };
+  // a "⋯" style menu; items are [label, attrs, {danger, icon}] or "" (skipped)
+  function menu(label, items, o = {}) {
+    const list = items.filter(Boolean);
+    if (!list.length) return "";
+    return `<details class="pop menu ${o.cls || ""}"><summary class="${o.btnCls || "icon-btn"}" aria-label="${esc(label)}" title="${esc(label)}">${o.face || icon("more")}</summary>
+      <div class="popbox" role="menu">${list.map(([l, attrs, x = {}]) => x.head ? `<div class="mhead">${l}</div>` : x.raw ? l : `<${x.href ? "a" : "button type=\"button\""} role="menuitem" class="mi ${x.danger ? "danger" : ""}" ${x.href ? `href="${esc(x.href)}"` : ""} ${attrs || ""}>${x.icon ? icon(x.icon) : ""}<span>${l}</span></${x.href ? "a" : "button"}>`).join("")}</div></details>`;
+  }
+  function placePop(d) {
+    const box = d.querySelector(".popbox"); if (!box) return;
+    const r = d.querySelector("summary").getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    box.style.position = "fixed"; box.style.visibility = "hidden"; box.style.left = "0px"; box.style.top = "0px";
+    const w = box.offsetWidth, h = box.offsetHeight;
+    let left = d.classList.contains("tip") ? r.left + r.width / 2 - w / 2 : r.right - w;
+    left = Math.max(8, Math.min(left, vw - w - 8));
+    let top = r.bottom + 6; if (top + h > vh - 8 && r.top - h - 6 > 8) top = r.top - h - 6;
+    box.style.left = `${left}px`; box.style.top = `${Math.max(8, top)}px`; box.style.visibility = "";
+  }
+  const closePops = (except) => document.querySelectorAll("details.pop[open]").forEach((d) => { if (d !== except && !d.contains(except)) d.open = false; });
+
+  // the app's own dialog, in place of the browser's confirm() and prompt()
+  function ask(o) {
+    return new Promise((resolve) => {
+      const d = $("#dialog"), prev = document.activeElement;
+      d.innerHTML = `<div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b">
+        <h2 id="dlg-t">${esc(o.title)}</h2><div id="dlg-b" class="dlg-b">${o.html || `<p>${esc(o.body || "")}</p>`}</div>
+        ${o.input ? `<label class="fl">${esc(o.input.label)}<textarea id="dlg-in" maxlength="300" rows="3" placeholder="${esc(o.input.placeholder || "")}"></textarea></label><small class="ferr" id="dlg-err" hidden></small>` : ""}
+        <div class="factions">${o.cancel === false ? "" : `<button type="button" class="btn" data-dlg="0">${esc(o.cancel || "Cancel")}</button>`}<button type="button" class="btn ${o.danger ? "dangerfill" : "primary"}" data-dlg="1">${esc(o.ok || "OK")}</button></div></div>`;
+      d.hidden = false;
+      const done = (v) => { d.hidden = true; d.innerHTML = ""; d.onclick = null; document.removeEventListener("keydown", key, true); if (prev && prev.focus && document.contains(prev)) prev.focus(); resolve(v); };
+      const ok = () => { if (!o.input) return done(true); const v = $("#dlg-in").value.trim(); if (!v) { const e = $("#dlg-err"); e.textContent = o.input.required || "This is required."; e.hidden = false; $("#dlg-in").setAttribute("aria-invalid", "true"); $("#dlg-in").focus(); return; } done(v); };
+      const key = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
+        else if (e.key === "Enter" && !e.shiftKey && (!o.input || e.target.id === "dlg-in")) { e.preventDefault(); e.stopImmediatePropagation(); ok(); }
+        else if (e.key === "Tab") { const f = [...d.querySelectorAll("button, textarea")]; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
+        else e.stopImmediatePropagation();
+      };
+      d.onclick = (e) => { if (e.target === d) return done(false); const b = e.target.closest("[data-dlg]"); if (!b) return; if (b.dataset.dlg === "0") done(false); else ok(); };
+      document.addEventListener("keydown", key, true);
+      setTimeout(() => { const f = o.input ? $("#dlg-in") : d.querySelector(o.danger ? '[data-dlg="0"]' : '[data-dlg="1"]'); if (f) f.focus(); }, 0);
+    });
+  }
+
+  // screen-reader announcements for live changes
+  function announce(msg) { const a = $("#announce"); if (!a) return; a.textContent = ""; setTimeout(() => { a.textContent = msg; }, 60); }
+
+  // inline field errors: next to the field, focused and scrolled into view
+  function clearFieldErrs(form) { form.querySelectorAll(".ferr.field").forEach((e) => e.remove()); form.querySelectorAll('[aria-invalid="true"]').forEach((e) => e.removeAttribute("aria-invalid")); }
+  function fieldErr(form, name, msg) {
+    clearFieldErrs(form);
+    const el = form.querySelector(`[name="${name}"]`);
+    if (el) {
+      const id = `fe-${name}`, e = document.createElement("small");
+      e.className = "ferr field"; e.id = id; e.textContent = msg;
+      (el.closest("label") || el).after(e);
+      el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", id);
+      el.scrollIntoView({ block: "center", behavior: "smooth" }); el.focus({ preventScroll: true });
+    }
+    const p = form.querySelector("#form-err"); if (p) { p.textContent = msg; p.hidden = false; } else if (!el) toast(msg);
+    return null;
+  }
+
+  // a short first sentence, the rest behind "How this works"
+  const intro = (first, more) => `<p class="muted">${first}</p>${more ? `<details class="how"><summary>How this works</summary><div>${more}</div></details>` : ""}`;
+  // an empty state that says what to do
+  const emptyHint = (msg, hint) => `<div class="empty"><b>${msg}</b>${hint ? `<span>${hint}</span>` : ""}</div>`;
+  // stat cards: on phones a two-column grid with at most four, the rest behind "More figures"
+  function statCards(list) {
+    const items = list.filter(Boolean);
+    return `<div class="stats ${S.moreStats ? "all" : ""}">${items.map((x, i) => `<div class="stat ${i >= 4 ? "extra" : ""}"><b class="num">${x[0]}</b><span>${x[1]}</span></div>`).join("")}
+      ${items.length > 4 ? `<button type="button" class="btn small morefig" data-act="more-stats" aria-expanded="${!!S.moreStats}">${S.moreStats ? "Fewer figures" : `More figures (${items.length - 4})`}</button>` : ""}</div>`;
+  }
+  // tables: label each cell with its column (phones show rows as cards); fade the edge of tables that scroll sideways
+  function labelTables(root) {
+    (root || document).querySelectorAll("table.rt").forEach((t) => {
+      const heads = [...t.querySelectorAll("thead th")].map((th) => { const c = th.cloneNode(true); c.querySelectorAll(".pop").forEach((x) => x.remove()); return c.textContent.trim(); });
+      t.querySelectorAll("tbody tr").forEach((tr) => { [...tr.children].forEach((td, i) => { if (td.colSpan > 1) return; const l = heads[i] || ""; if (l && !td.dataset.l) td.dataset.l = l; if (!l || i === 0) td.classList.add("full"); }); });
+    });
+    (root || document).querySelectorAll(".tablebox").forEach(fadeState);
+  }
+  function fadeState(box) { box.classList.toggle("more-r", box.scrollWidth - box.clientWidth - box.scrollLeft > 4); }
+
+  // the stage timeline: Interest → Provisional → Definitive with dates and days left
+  function stageStrip() {
+    const t = todayStr(), r = reg(), cur = currentStage();
+    const items = STAGES.map((st) => { const p = r[st] || {};
+      const state = !p.open ? "" : st === cur ? "now" : p.close && p.close < t ? "done" : "";
+      const left = st === cur ? dayDiff(t, p.close) : null, until = !state && p.open && p.open > t ? dayDiff(t, p.open) : null;
+      return `<li class="${state}" ${state === "now" ? 'aria-current="step"' : ""}>${esc(st)}<small>${p.open ? `${fmtDate(p.open)} – ${fmtDate(p.close)}` : "Dates not set"}</small>
+        ${left !== null ? `<small class="left">${left === 0 ? "Last day today" : `${left} day${left === 1 ? "" : "s"} left`}</small>` : until !== null ? `<small>Opens in ${until} day${until === 1 ? "" : "s"}</small>` : state === "done" ? "<small>Closed</small>" : ""}</li>`; }).join("");
+    return `<div class="panel stagebox"><div class="panel-head"><h2>Registration stages ${tip("stage")}</h2>${cur ? `<span class="pill info">${esc(cur)} stage open</span>` : `<span class="pill warn">Registration closed</span>`}</div>
+      <ol class="steps three" aria-label="Registration stages">${items}</ol>${cur ? `<div class="muted" style="font-size:14px">${esc(STAGE_HELP[cur])}</div>` : ""}</div>`;
+  }
+
+  // what this user still has to do, most urgent first
+  function homeTodo() {
+    const out = [], c = myCountry(), live = liveMeeting(), cur = currentStage(), nx = nextStage();
+    const add = (tone, ic, title, text, href, btn) => out.push({ tone, ic, title, text, href, btn });
+    if (S.me.status === "pending") { add("warn", "key", "Your account is waiting for approval", `The Central Secretariat will confirm you as the ${countryName(S.me.country)} Secretariat. You can browse the skills meanwhile.`, "#skills", "Browse skills"); return out; }
+    if (live && canMeet()) add("live", "meetings", `${live.title} is in session`, S.isCentral ? "Run it from the Chair's console." : "Join to confirm your attendance and vote.", "#meetings", S.isCentral ? "Open the console" : "Join the meeting");
+    if (c) {
+      const mine = S.entries.filter((e) => e.country === c && decisionOf(e) !== "Withdrawn");
+      if (cur && !mine.length) add("info", "entries", "Add your first entry", `The ${cur} stage is open until ${fmtDate(reg()[cur].close)}.`, "#entries", "Go to entries");
+      const noNames = mine.filter((e) => !e.competitors || !e.expert);
+      if (noNames.length && (cur === "Definitive" || nx === "Definitive")) add("warn", "entries", `${noNames.length} entr${noNames.length === 1 ? "y needs" : "ies need"} competitor or expert names`, `Names are required at the Definitive stage${cur === "Definitive" ? `, which closes on ${fmtDate(reg().Definitive.close)}` : ""}.`, "#entries", "Add names");
+      if (roles().some((r) => r.id === "td") && !S.delegates.some((d) => d.country === c && d.role === "td")) add("warn", "delegation", "Register your Technical Delegate", `Needed to take part in the Jury Chairperson draw.${delegOpen() ? "" : " Delegation registration is closed; ask the Central Secretariat."}`, "#delegation", "Go to delegation");
+      if (isHost(c)) {
+        const ids = new Set(S.skills.filter((s) => s.host === c).map((s) => s.id));
+        const pend = S.entries.filter((e) => ids.has(e.skillId) && decisionOf(e) === "Pending");
+        if (pend.length) add("info", "host", `Decide ${pend.length} entr${pend.length === 1 ? "y" : "ies"} in your skills`, "Accept, place on reserve or withdraw each entry.", "#host/decisions", "Review entries");
+        const gaps = S.skills.filter((s) => s.host === c && s.status !== "Withdrawn" && (!s.c1 || (!s.min && !s.max)));
+        if (gaps.length) add("info", "host", `${gaps.length} skill${gaps.length === 1 ? " misses" : "s miss"} dates or entry limits`, gaps.slice(0, 4).map((s) => s.name).join(", ") + (gaps.length > 4 ? "…" : ""), "#host/skills", "Complete skills");
+      }
+    }
+    if (S.isCentral) {
+      const pu = S.users.filter((u) => u.status === "pending");
+      if (pu.length) add("warn", "key", `${pu.length} account request${pu.length === 1 ? "" : "s"} waiting`, pu.slice(0, 3).map((u) => `${u.name} (${countryName(u.country)})`).join(", "), "#central/accounts", "Review requests");
+      const noTd = roles().some((r) => r.id === "td") ? COUNTRIES.filter(([k]) => !S.delegates.some((d) => d.country === k && d.role === "td")) : [];
+      if (noTd.length) add("info", "delegation", `${noTd.length} countr${noTd.length === 1 ? "y has" : "ies have"} no Technical Delegate`, noTd.map(([, n]) => n).join(", "), "#central/overview", "See delegations");
+      const noSec = S.skills.filter((s) => s.status !== "Withdrawn" && isHost(s.host) && !s.sector);
+      if (noSec.length) add("info", "skills", `${noSec.length} skill${noSec.length === 1 ? " has" : "s have"} no sector`, "The registration round calls skills sector by sector.", "#central/sectors", "Assign sectors");
+      const tbd = S.skills.filter((s) => s.status === "TBD");
+      if (tbd.length) add("warn", "skills", `${tbd.length} skill${tbd.length === 1 ? " is" : "s are"} TBD`, "Decide: more entries, Demo Skill or Withdrawn.", "#central/demand", "See demand");
+      const pe = S.entries.filter((e) => decisionOf(e) === "Pending");
+      if (pe.length && !c) add("info", "entries", `${pe.length} entr${pe.length === 1 ? "y" : "ies"} without a decision`, "Hosts record decisions; Central can too.", "#central/demand", "Entry decisions");
+    }
+    return out;
+  }
+  function viewHome() {
+    const c = myCountry(), m = member(), todo = homeTodo(), first = String(S.me.name || "").split(" ")[0];
+    const role = S.isCentral ? `Central Secretariat${c ? ` · acting for ${countryName(c)}` : ""}` : m ? `${countryName(m.country)} Secretariat${isHost(m.country) ? " · Host" : ""}` : S.me.status === "pending" ? "Awaiting approval" : "No country assigned";
+    const live = S.skills.filter((s) => s.status !== "Withdrawn"), mine = c ? S.entries.filter((e) => e.country === c && decisionOf(e) !== "Withdrawn") : [];
+    const figs = c ? [[mine.length, "Our entries"], [mine.filter((e) => decisionOf(e) === "Accepted").length, "Accepted"], [S.delegates.filter((d) => d.country === c).length, "Delegates"], [live.length, "Skills offered"]]
+      : [[live.length, "Skills"], [S.totals.entries, "Entries"], [S.totals.countries, "Countries entering"], [live.filter((s) => s.status === "Official").length, "Official Skills"]];
+    return `<div class="pagehead"><div><h1>Hello${first ? `, ${esc(first)}` : ""}</h1><p class="muted">${esc(role)} · today is ${esc(dateWords(todayStr()))}</p></div></div>
+      <section class="panel todo-panel" aria-labelledby="todo-h"><div class="panel-head"><h2 id="todo-h">What to do now</h2>${todo.length ? `<span class="pill">${todo.length}</span>` : ""}</div>
+        ${todo.length ? `<ol class="todo">${todo.map((t, i) => `<li class="${t.tone}"><span class="ti">${icon(t.ic)}</span><div class="tt"><b>${esc(t.title)}</b><small>${esc(t.text)}</small></div>${t.href ? `<a class="btn ${i === 0 ? "primary" : ""}" href="${esc(t.href)}">${esc(t.btn)}</a>` : ""}</li>`).join("")}</ol>`
+          : `<div class="note good"><b>You're up to date.</b> Nothing needs your attention right now.</div>`}</section>
+      ${stageStrip()}
+      ${statCards(figs)}`;
+  }
+
+  // URL state: #view/sub?filters, so the place survives a reload and live updates
+  function readHash() {
+    const raw = location.hash.slice(1), [path, qs] = raw.split("?"), [view, sub] = path.split("/");
+    S.view = view || "home";
+    if (sub) S.sub[S.view] = sub;
+    if (S.view === "meetings" && sub) M.tab = sub;
+    if (S.view === "skills") { const p = new URLSearchParams(qs || ""); S.filter.host = p.get("host") || "all"; S.filter.status = p.get("status") || "active"; S.filter.q = p.get("q") || ""; }
+  }
+  function writeHash() {
+    if (!S.me || !S.ready) return;
+    let sub = S.view === "meetings" ? (S.isCentral ? M.tab : "") : S.sub[S.view] || "", qs = "";
+    if (S.view === "skills") { const p = new URLSearchParams(); if (S.filter.host !== "all") p.set("host", S.filter.host); if (S.filter.status !== "active") p.set("status", S.filter.status); if (S.filter.q) p.set("q", S.filter.q); qs = p.toString(); }
+    const h = `#${S.view}${sub ? "/" + sub : ""}${qs ? "?" + qs : ""}`;
+    if (location.hash !== h) history.replaceState(null, "", h);
+  }
+  const subnav = (view, list, label) => `<nav class="subtabs" aria-label="${esc(label)}">${list.map(([k, l, n]) => `<a href="#${view}/${k}" ${S.sub[view] === k ? 'aria-current="page"' : ""}>${esc(l)}${n ? ` <span class="pill ${typeof n === "string" ? "" : "warn"}">${n}</span>` : ""}</a>`).join("")}</nav>`;
+
+  // live connection status, for country screens in a meeting
+  function updateNet() {
+    const bar = $("#netbar"); if (!bar) return;
+    const down = !!S.me && S.conn === "down", show = !!S.me && (down || (S.view === "meetings" && !S.isCentral && !!liveMeeting()));
+    document.body.classList.toggle("offline", down);
+    bar.hidden = !show; if (!show) return;
+    const ago = S.synced ? Math.round((Date.now() - S.synced) / 1000) : null;
+    bar.className = `netbar ${down ? "down" : ""}`;
+    bar.innerHTML = `<div class="wrap"><span class="dot"></span>${down ? "<b>Connection lost.</b> Reconnecting… Don't vote until this says Connected." : `<b>Connected</b> · live · updated ${ago === null ? "now" : ago < 5 ? "just now" : ago < 60 ? `${ago} s ago` : `at ${mTime(S.synced)}`}`}</div>`;
+  }
+
+  // unsaved changes in the long Central forms
+  const DIRTY_NAMES = { settings: "Settings", roles: "Delegation settings", sectors: "Sectors" };
+  function updateDirty() {
+    const bar = $("#dirtybar"); if (!bar) return;
+    bar.hidden = !S.dirty;
+    if (S.dirty) bar.innerHTML = `<div class="wrap"><span><b>Unsaved changes</b> · ${esc(DIRTY_NAMES[S.dirty] || "this form")}</span><span class="factions"><button type="button" class="btn" data-act="dirty-discard">Discard</button><button type="button" class="btn primary" data-act="dirty-save">Save</button></span></div>`;
+  }
+  async function leaveIfClean() {
+    if (!S.dirty) return true;
+    const ok = await ask({ title: "Leave without saving?", body: `Your changes to ${DIRTY_NAMES[S.dirty] || "this form"} are not saved yet.`, ok: "Leave and discard", cancel: "Stay", danger: true });
+    if (ok) { S.dirty = null; updateDirty(); }
+    return ok;
+  }
+
+  // larger text, remembered on this device
+  function applyBig() { document.documentElement.classList.toggle("big", !!S.big); }
 
   /* ---------- render ---------- */
   function render(skipNames) {
@@ -207,35 +467,58 @@
     const main = $("#main");
     if (!S.ready) return;
     document.body.classList.toggle("auth-mode", !S.me);
-    if (!S.me) { main.innerHTML = viewAuth(); return; }
+    if (!S.me) { main.innerHTML = viewAuth(); updateNet(); return; }
     const v = S.view;
-    main.innerHTML = v === "meetings" ? (S.isCentral ? viewMeetingsCentral() : viewMeetingsCountry()) : v === "projector" ? viewProjector() : v === "entries" ? viewEntries() : v === "delegation" ? viewDelegation() : v === "host" ? viewHost() : v === "central" ? viewCentral() : viewSkills();
+    main.innerHTML = v === "meetings" ? (S.isCentral ? viewMeetingsCentral() : viewMeetingsCountry()) : v === "projector" ? viewProjector() : v === "home" ? viewHome() : v === "entries" ? viewEntries() : v === "delegation" ? viewDelegation() : v === "host" ? viewHost() : v === "central" ? viewCentral() : viewSkills();
+    document.body.classList.toggle("projecting", v === "projector");
+    enhance(main);
+    writeHash(); updateNet(); updateDirty();
+    if (M.focusCard && v === "meetings") { M.focusCard = false; const f = main.querySelector(".focus"); if (f && $("#modal").hidden) { f.tabIndex = -1; f.focus({ preventScroll: true }); } }
     if (S.openSkill) renderSkillSheet();
     if (!skipNames) resolveNames();
   }
+  // after any render: dates in words, table labels and fades
+  function enhance(root) { syncDateWords(root); labelTables(root); }
+  const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   function renderWho() {
-    const el = $("#who");
-    if (!S.ready || !S.me) { el.innerHTML = ""; return; }
+    const el = $("#who"), bar = $("#acting-bar");
+    if (!S.ready || !S.me) { el.innerHTML = ""; if (bar) bar.hidden = true; return; }
     const m = member();
     const role = S.isCentral ? "Central Secretariat" : m ? `${countryName(m.country)} Secretariat${isHost(m.country) ? " · Host" : ""}` : S.me.status === "pending" ? "Awaiting approval" : "No access";
-    el.innerHTML = `<span>${esc(S.me.name)} · <span class="role">${esc(role)}</span></span>
-      ${S.isCentral ? `<label><span style="color:var(--band-muted)">Acting for</span>
-        <select id="acting" data-change="acting"><option value="">— Central only —</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${S.actingAs === c ? "selected" : ""}>${n}${isHost(c) ? " (host)" : ""}</option>`).join("")}</select></label>` : ""}
-      <button class="linkbtn" data-act="password">Password</button><button class="linkbtn" data-act="logout">Sign out</button>`;
+    el.innerHTML = `<span class="who-role">${esc(role)}</span>${menu("Account menu", [
+      [`<b>${esc(S.me.name)}</b><span>${esc(S.me.email || "")}</span><span class="role">${esc(role)}</span>`, "", { head: true }],
+      S.isCentral ? [`<label class="mact"><span>Act for a country</span><select id="acting" data-change="acting"><option value="">— Central only —</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${S.actingAs === c ? "selected" : ""}>${n}${isHost(c) ? " (host)" : ""}</option>`).join("")}</select></label>`, "", { raw: true }] : "",
+      ["Change password", 'data-act="password"', { icon: "key" }],
+      [S.big ? "Normal text size" : "Larger text", 'data-act="big-text"', { icon: "text" }],
+      ["Sign out", 'data-act="logout"', { icon: "logout" }],
+    ], { cls: "acct", btnCls: "avatar", face: `<span aria-hidden="true">${esc(initials(S.me.name))}</span>` })}`;
+    if (bar) {
+      bar.hidden = !(S.isCentral && S.actingAs);
+      if (S.isCentral && S.actingAs) bar.innerHTML = `<div class="wrap">${flagImg(S.actingAs, "sm")}<span>Acting for <b>${esc(countryName(S.actingAs))}</b>: entries and delegation are changed on its behalf.</span><button type="button" class="btn small" data-act="acting-stop">Stop</button></div>`;
+    }
   }
+  const TAB_ICON = { home: "home", skills: "skills", entries: "entries", delegation: "delegation", host: "host", meetings: "meetings", central: "central" };
   function renderTabs() {
     const c = myCountry();
-    const tabs = S.me ? [["skills", "Skills catalogue"]] : [];
+    const tabs = S.me ? [["home", "Home"], ["skills", "Skills"]] : [];
     if (S.ready && S.me && S.me.status === "active") {
-      tabs.push(["entries", c ? `${countryName(c)} entries` : "Our entries"]);
-      if (c) tabs.push(["delegation", `${countryName(c)} delegation`]);
+      tabs.push(["entries", "Entries"]);
+      if (c) tabs.push(["delegation", "Delegation"]);
       if (c && isHost(c)) tabs.push(["host", "Host desk"]);
       if (canMeet()) tabs.push(["meetings", "Meetings"]);
       if (S.isCentral) tabs.push(["central", "Central"]);
     }
-    if (tabs.length && !tabs.some((t) => t[0] === S.view) && !(S.view === "projector" && S.isCentral)) S.view = "skills";
+    if (tabs.length && !tabs.some((t) => t[0] === S.view) && !(S.view === "projector" && S.isCentral)) S.view = "home";
     const live = !!liveMeeting();
-    $("#tabs").innerHTML = tabs.map(([k, l]) => `<a href="#${k}" ${S.view === k ? 'aria-current="page"' : ""}>${esc(l)}${k === "meetings" && live ? `<span class="live" title="A meeting is in session"></span>` : ""}</a>`).join("");
+    const dot = (k) => (k === "meetings" && live ? `<span class="live" title="A meeting is in session"></span>` : "");
+    $("#tabs").innerHTML = tabs.map(([k, l]) => `<a href="#${k}" ${S.view === k ? 'aria-current="page"' : ""}>${esc(l)}${dot(k)}</a>`).join("");
+    // phones: a bottom bar with five places at most; the rest under "More"
+    const order = ["home", "skills", "entries", "meetings", "delegation", "host", "central"];
+    const sorted = [...tabs].sort((x, y) => order.indexOf(x[0]) - order.indexOf(y[0]));
+    const first = sorted.length > 5 ? sorted.slice(0, 4) : sorted, rest = sorted.length > 5 ? sorted.slice(4) : [];
+    const item = ([k, l]) => `<a href="#${k}" ${S.view === k ? 'aria-current="page"' : ""}>${icon(TAB_ICON[k])}<span>${esc(l)}</span>${dot(k)}</a>`;
+    const bn = $("#bnav");
+    if (bn) bn.innerHTML = tabs.length ? first.map(item).join("") + (rest.length ? menu("More sections", rest.map(([k, l]) => [esc(l), "", { href: `#${k}`, icon: TAB_ICON[k] }]), { cls: "bmore up", btnCls: `bm ${rest.some((t) => t[0] === S.view) ? "on" : ""}`, face: `${icon("more")}<span>More</span>` }) : "") : "";
   }
 
   /* ---- Skills catalogue ---- */
@@ -246,19 +529,32 @@
       && (!q || (s.name || "").toLowerCase().includes(q) || (s.city || "").toLowerCase().includes(q)))
       .sort((a, b) => (a.host || "").localeCompare(b.host || "") || (a.name || "").localeCompare(b.name || ""));
   }
+  const placesLeft = (d) => (d.left === null ? "" : d.left >= 0 ? `${d.left} left` : `${-d.left} over`);
   function skillRows() {
     const list = filteredSkills();
-    if (!S.skills.length) return `<div class="empty">No skills in the catalogue yet. Host Secretariats add their skills from the Host desk.</div>`;
-    if (!list.length) return `<div class="empty">No skills match these filters.</div>`;
+    if (!S.skills.length) return emptyHint("No skills in the catalogue yet.", "Host Secretariats add their skills from the Host desk.");
+    if (!list.length) return emptyHint("No skills match these filters.", `<button type="button" class="btn small" data-act="f-clear">Clear the filters</button>`);
     const seeEntries = S.isCentral || !!member();
-    return `<div class="tablebox"><table><thead><tr><th>Skill</th><th>Host</th><th>C1–C3</th><th class="num">Min–Max</th><th class="num">Entries</th><th>Places</th><th>Demand</th><th>Status</th></tr></thead><tbody>
+    const offl = (s) => (s.officials ? `<span class="sub offl">Jury Chair ${esc(s.officials.jc)} · Chief Expert ${esc(s.officials.ce)} · Deputy ${esc(s.officials.dce || "–")}</span>` : "");
+    if (S.narrow) {
+      // phones: one card per skill, grouped under sector headers
+      const secs = [...sectors(), ""], groups = secs.map((sec) => ({ sec, list: list.filter((s) => (sectors().includes(s.sector) ? s.sector : "") === sec).sort((a, b) => (a.name || "").localeCompare(b.name || "")) })).filter((g) => g.list.length);
+      return `<div class="skcards">${groups.map((g) => `<h2 class="sechead">${esc(g.sec || "No sector yet")} <span>${g.list.length}</span></h2>
+        ${g.list.map((s) => { const d = demand(s); return `<div class="skcard" role="button" tabindex="0" data-act="open-skill" data-id="${esc(s.id)}" aria-label="${esc(s.name)}, ${esc(countryName(s.host))}">
+          <div class="t"><b>${esc(s.name)}</b>${statusPill(s.status)}${formerHostPill(s)}</div>
+          <div class="m"><span class="host">${esc(s.host)}</span> ${esc(countryName(s.host))}${s.city ? " · " + esc(s.city) : ""} · ${esc(s.type || "Individual")}${s.open === false ? " · closed for entries" : ""}</div>
+          <div class="m">${s.c1 ? `${fmtDate(s.c1)}${s.c3 ? ` – ${fmtDate(s.c3)}` : ""}` : "Dates to be confirmed"}${d.min || d.max ? ` · entries ${d.min || "–"}–${d.max || "–"}` : ""}</div>
+          ${seeEntries ? `<div class="d">${meter(d)}<span class="num">${d.n} entr${d.n === 1 ? "y" : "ies"} · ${d.countries} countr${d.countries === 1 ? "y" : "ies"}${placesLeft(d) ? ` · ${placesLeft(d)}` : ""}</span><span class="pill ${d.cls}">${esc(d.label)}</span></div>` : ""}
+          ${offl(s)}</div>`; }).join("")}`).join("")}</div>`;
+    }
+    return `<div class="tablebox"><table class="rt"><thead><tr><th>Skill</th><th>Host</th><th>C1–C3 ${tip("c13")}</th><th class="num">Min–Max ${tip("minmax")}</th><th class="num">Entries</th><th>Places left ${tip("places")}</th><th>Against min/max ${tip("against")}</th><th>Status ${tip("status")}</th></tr></thead><tbody>
       ${list.map((s) => { const d = demand(s); return `<tr class="click" tabindex="0" data-act="open-skill" data-id="${esc(s.id)}">
-        <td><b>${esc(s.name)}</b><span class="sub">${esc(s.type || "Individual")}${s.sector ? " · " + esc(s.sector) : ""}${s.city ? " · " + esc(s.city) : ""}${s.open === false ? " · closed for entries" : ""}</span>${s.officials ? `<span class="sub offl">Jury Chair ${esc(s.officials.jc)} · Chief Expert ${esc(s.officials.ce)} · Deputy ${esc(s.officials.dce || "–")}</span>` : ""}</td>
+        <td><b>${esc(s.name)}</b><span class="sub">${esc(s.type || "Individual")}${s.sector ? " · " + esc(s.sector) : ""}${s.city ? " · " + esc(s.city) : ""}${s.open === false ? " · closed for entries" : ""}</span>${offl(s)}</td>
         <td><span class="host">${esc(s.host)}</span></td>
         <td class="num">${s.c1 ? fmtDate(s.c1) + (s.c3 ? "<span class='sub'>to " + fmtDate(s.c3) + "</span>" : "") : "<span class='muted'>TBC</span>"}</td>
         <td class="num">${d.min || d.max ? `${d.min || "–"}–${d.max || "–"}` : "<span class='muted'>—</span>"}</td>
         <td class="num">${seeEntries ? `${d.n}<span class="sub">${d.countries} countr${d.countries === 1 ? "y" : "ies"}</span>` : "<span class='muted'>—</span>"}</td>
-        <td>${seeEntries ? meter(d) + (d.left !== null ? `<span class="sub num">${d.left >= 0 ? d.left + " left" : -d.left + " over"}</span>` : "") : "<span class='muted'>—</span>"}</td>
+        <td>${seeEntries ? meter(d) + (placesLeft(d) ? `<span class="sub num">${placesLeft(d)}</span>` : "") : "<span class='muted'>—</span>"}</td>
         <td>${seeEntries ? `<span class="pill ${d.cls}">${esc(d.label)}</span>` : "<span class='muted'>—</span>"}</td>
         <td>${statusPill(s.status)}${formerHostPill(s)}</td></tr>`; }).join("")}
       </tbody></table></div>`;
@@ -266,19 +562,19 @@
   function viewSkills() {
     const hosts = [...new Set(S.skills.map((s) => s.host))].sort();
     const liveSkills = S.skills.filter((s) => s.status !== "Withdrawn");
-
     const seeEntries = S.isCentral || !!member();
+    const f = S.filter, filtered = f.host !== "all" || f.status !== "active" || f.q;
     return `<div class="pagehead"><div><h1>Skills catalogue</h1>
-      <p class="muted">Every skill offered by the host countries. Competition window ${fmtDate(S.settings.windowStart)} – ${fmtDate(S.settings.windowEnd)} (tentative). Select a skill for details, documents and entries.</p></div></div>
-      <div class="stats"><div class="stat"><b>${liveSkills.length}</b><span>Skills</span></div><div class="stat"><b>${new Set(liveSkills.map((s) => s.host).filter(isHost)).size}</b><span>Hosts</span></div>
-      ${seeEntries ? `<div class="stat"><b>${S.totals.entries}</b><span>Entries</span></div><div class="stat"><b>${S.totals.countries}</b><span>Countries entering</span></div>` : ""}</div>
+      ${intro("Every skill offered by the host countries. Select a skill for details, documents and entries.", `The competition window is ${fmtDate(S.settings.windowStart)} – ${fmtDate(S.settings.windowEnd)} (tentative). Each host sets the dates (C1–C3), the venue and the minimum and maximum entries of its skills. A skill becomes an <b>Official Skill</b> when it meets the minimum participation rule (${esc(ruleText(ruleNow()))}); below it, it is <b>TBD</b> until the members decide.`)}</div></div>
+      ${statCards([[liveSkills.length, "Skills"], [new Set(liveSkills.map((s) => s.host).filter(isHost)).size, "Hosts"], seeEntries ? [S.totals.entries, "Entries"] : null, seeEntries ? [S.totals.countries, "Countries entering"] : null])}
       ${regBanner()}
       ${!seeEntries && S.ready ? accessNote() : ""}
-      <div class="filters">
-        <button class="chip" data-act="f-host" data-v="all" aria-pressed="${S.filter.host === "all"}">All hosts</button>
-        ${hosts.map((h) => `<button class="chip" data-act="f-host" data-v="${esc(h)}" aria-pressed="${S.filter.host === h}">${esc(countryName(h))}</button>`).join("")}
-        <select id="f-status" data-change="f-status" aria-label="Status"><option value="active" ${S.filter.status === "active" ? "selected" : ""}>Active skills</option>${SKILL_STATUS.map((s) => `<option ${S.filter.status === s ? "selected" : ""}>${s}</option>`).join("")}<option value="all" ${S.filter.status === "all" ? "selected" : ""}>All statuses</option></select>
-        <input type="search" id="f-q" placeholder="Search skill or city" value="${esc(S.filter.q)}" aria-label="Search skills">
+      <div class="filters" role="search">
+        <input type="search" id="f-q" placeholder="Search skill or city" value="${esc(f.q)}" aria-label="Search skills">
+        <select id="f-host" data-change="f-host" aria-label="Host"><option value="all">All hosts</option>${hosts.map((h) => `<option value="${esc(h)}" ${f.host === h ? "selected" : ""}>${esc(countryName(h))}</option>`).join("")}</select>
+        <select id="f-status" data-change="f-status" aria-label="Status"><option value="active" ${f.status === "active" ? "selected" : ""}>Active skills</option>${SKILL_STATUS.map((s) => `<option ${f.status === s ? "selected" : ""}>${s}</option>`).join("")}<option value="all" ${f.status === "all" ? "selected" : ""}>All statuses</option></select>
+        ${filtered ? `<button type="button" class="btn small" data-act="f-clear">Clear</button>` : ""}
+        <span class="muted" id="f-count" aria-live="polite">${filteredSkills().length} shown</span>
       </div>
       <div id="skill-list">${skillRows()}</div>`;
   }
@@ -318,8 +614,8 @@
     const ents = S.entries.filter((e) => e.skillId === sk.id && canSeeEntry(e));
     const others = Math.max(0, ((S.stats[sk.id] || {}).n || 0) - ents.filter(isActive).length);
     const canAdd = canAddEntries() && sk.open !== false && sk.status !== "Withdrawn";
-    openModal(`<div class="sheet-head"><div><span class="host">${esc(sk.host)}</span> ${statusPill(sk.status)}${formerHostPill(sk)}<h2 style="margin-top:6px">${esc(sk.name)}</h2><span style="color:var(--band-muted)">${esc(countryName(sk.host))}${sk.city ? " · " + esc(sk.city) : ""}</span></div>
-      <button class="x" data-act="close">Close</button></div>
+    openModal(`<div class="sheet-head"><div><div class="crumb">Skills › ${esc(countryName(sk.host))}</div><span class="host">${esc(sk.host)}</span> ${statusPill(sk.status)}${formerHostPill(sk)}<h2 style="margin-top:6px">${esc(sk.name)}</h2><span style="color:var(--band-muted)">${esc(countryName(sk.host))}${sk.city ? " · " + esc(sk.city) : ""}</span></div>
+      <button class="x" data-act="close" aria-label="Close">${icon("x")}<span>Close</span></button></div>
       <div class="sheet-body">
         <div class="panel"><div class="panel-head"><h3>Details</h3><div style="display:flex;gap:6px;flex-wrap:wrap">${editable && isHost(sk.host) ? `<button class="btn small" data-act="edit-skill" data-id="${esc(sk.id)}">Edit skill</button>` : ""}${canDeleteSkill(sk) ? `<button class="btn small danger" data-act="del-skill" data-id="${esc(sk.id)}" data-sure-label="${S.isCentral && (S.stats[sk.id] || {}).n ? `Confirm: delete skill and ${(S.stats[sk.id] || {}).n} entr${(S.stats[sk.id] || {}).n === 1 ? "y" : "ies"}` : "Confirm delete"}">Delete skill</button>` : ""}</div></div>
         ${!isHost(sk.host) ? `<div class="note warn">${esc(countryName(sk.host))} is no longer a host country, so this skill can't be edited. ${S.isCentral ? "Delete it, or tick the country again under Host countries to keep it." : ""}</div>` : sk.status === "Withdrawn" && canDeleteSkill(sk) ? `<div class="note">This skill is withdrawn. It can be deleted${S.isCentral ? " together with its entries and documents" : " if no country has entered it"}.</div>` : ""}
@@ -339,12 +635,12 @@
           ${sk.notes ? `<dt>Notes</dt><dd>${esc(sk.notes)}</dd>` : ""}
           <dt>Entries</dt><dd>${sk.open === false ? "Closed" : "Open"}</dd>
         </dl></div>
-        ${(S.isCentral || member()) ? `<div class="panel"><div class="panel-head"><h3>Demand</h3><span class="pill ${d.cls}">${esc(d.label)}</span></div>
+        ${(S.isCentral || member()) ? `<div class="panel"><div class="panel-head"><h3>Against min/max ${tip("against")}</h3><span class="pill ${d.cls}">${esc(d.label)}</span></div>
           ${meter(d)}<div class="muted num">${d.n} active entr${d.n === 1 ? "y" : "ies"} from ${d.countries} countr${d.countries === 1 ? "y" : "ies"} · ${d.accepted} accepted${d.min ? ` of ${d.min} needed for Official` : ""}${d.max ? ` · ${d.max} places` : ""}. Rule to apply: <b style="color:var(--ink)">${esc(d.rule)}</b>.${d.hint ? ` <span class="pill info">${esc(d.hint)}</span>` : ""}</div></div>` : ""}
         <div class="panel"><div class="panel-head"><h3>Documents</h3>${editable ? `<button class="btn small" data-act="upload" data-scope="skill" data-id="${esc(sk.id)}">Upload document</button>` : ""}</div>
           ${docList(sk.docs, "skill", sk.id, editable)}</div>
         ${(S.isCentral || member()) ? `<div class="panel"><div class="panel-head"><h3>Entries${seeAll ? "" : c ? ` from ${esc(countryName(c))}` : ""}</h3>${canAdd ? `<button class="btn small primary" data-act="add-entry" data-skill="${esc(sk.id)}">Add ${esc(countryName(c))} entry</button>` : ""}</div>
-          ${ents.length ? entryTable(ents, { showSkill: false, decide: true }) : `<div class="empty">No entries${seeAll ? "" : " from your country"} yet.</div>`}
+          ${ents.length ? entryTable(ents, { showSkill: false, decide: true }) : emptyHint(`No entries${seeAll ? "" : " from your country"} yet.`, canAdd ? `Add one with <b>Add ${esc(countryName(c))} entry</b>.` : currentStage() ? "" : "Entries can be added while a registration stage is open.")}
           ${!seeAll && others ? `<div class="muted">${others} entr${others === 1 ? "y" : "ies"} from other countries.</div>` : ""}</div>` : ""}
       </div>`);
   }
@@ -352,7 +648,7 @@
   /* ---- entries table ---- */
   function entryTable(list, o) {
     const open = !!currentStage();
-    return `<div class="tablebox"><table><thead><tr>${o.showSkill ? "<th>Skill</th><th>Host</th>" : ""}<th>Country</th><th>Competitor(s)</th><th>Expert</th><th>Stage</th><th>Decision</th><th>Documents</th><th></th></tr></thead><tbody>
+    return `<div class="tablebox"><table class="rt"><thead><tr>${o.showSkill ? "<th>Skill</th><th>Host</th>" : ""}<th>Country</th><th>Competitor(s)</th><th>Expert</th><th>Stage ${tip("stage")}</th><th>Decision ${tip("decision")}</th><th>Documents</th><th></th></tr></thead><tbody>
       ${list.map((e) => { const sk = skillById(e.skillId) || {}; const ed = canEditEntry(e), dec = decisionOf(e);
         const canEditNow = ed && (S.isCentral || (open && dec !== "Withdrawn"));
         return `<tr>${o.showSkill ? `<td><b>${esc(sk.name || "Removed skill")}</b></td><td><span class="host">${esc(sk.host || "?")}</span></td>` : ""}
@@ -368,71 +664,74 @@
   function viewEntries() {
     const c = myCountry();
     if (!c) {
-      if (S.isCentral) return `<div class="pagehead"><div><h1>Country entries</h1><p class="muted">Choose a country in "Acting for" at the top to register or edit entries on its behalf.</p></div></div>`;
+      if (S.isCentral) return `<div class="pagehead"><div><h1>Country entries</h1><p class="muted">Choose a country with <b>Act for a country</b> in the account menu (top right) to register or edit entries on its behalf.</p></div></div>${emptyHint("No country chosen.", `<button type="button" class="btn small" data-act="open-acct">Act for a country</button>`)}`;
       return `<div class="pagehead"><div><h1>Our entries</h1><p class="muted">Country Secretariats register their competitors here, in any skill at any host.</p></div></div>${accessNote()}`;
     }
     const list = S.entries.filter((e) => e.country === c).sort((a, b) => ((skillById(a.skillId) || {}).host || "").localeCompare((skillById(b.skillId) || {}).host || ""));
     const live = list.filter((e) => decisionOf(e) !== "Withdrawn");
     const hostsEntered = new Set(live.map((e) => (skillById(e.skillId) || {}).host).filter(Boolean));
     return `<div class="pagehead"><div><h1>${esc(countryName(c))} entries</h1>
-      <p class="muted">Register competitors or teams in any skill that is open, at any host, while a registration stage is open: Interest, then Provisional, then Definitive. The host or the Central Secretariat records each decision.</p></div>
-      ${canAddEntries() ? `<button class="btn primary" data-act="add-entry">Add entry</button>` : ""}</div>
-      ${regBanner()}
-      <div class="stats"><div class="stat"><b>${live.length}</b><span>Active entries</span></div>${STAGES.map((st) => `<div class="stat"><b>${live.filter((e) => (e.stage || "Interest") === st).length}</b><span>${st}</span></div>`).join("")}<div class="stat"><b>${live.filter((e) => decisionOf(e) === "Accepted").length}</b><span>Accepted</span></div><div class="stat"><b>${hostsEntered.size}</b><span>Hosts</span></div></div>
-      ${list.length ? entryTable(list, { showSkill: true }) : `<div class="empty">No entries yet. While a stage is open, choose <b>Add entry</b> and pick a skill. Competitor names can follow at the Definitive stage.</div>`}`;
+      ${intro("Register competitors or teams in any open skill, at any host, while a registration stage is open.", "Entries move through three stages: <b>Interest</b> (names optional), <b>Provisional</b> (likely entries, once hosts share venues, dates and requirements) and <b>Definitive</b> (final, with competitor and expert names). The host or the Central Secretariat records each entry's decision: Accepted, Reserve or Withdrawn.")}</div>
+      ${canAddEntries() ? `<button class="btn primary" data-act="add-entry">${icon("plus")} Add entry</button>` : ""}</div>
+      ${stageStrip()}
+      ${statCards([[live.length, "Active entries"], [live.filter((e) => decisionOf(e) === "Accepted").length, "Accepted"], [live.filter((e) => !e.competitors || !e.expert).length, "Missing names"], [hostsEntered.size, "Hosts"], ...STAGES.map((st) => [live.filter((e) => (e.stage || "Interest") === st).length, st])])}
+      ${list.length ? entryTable(list, { showSkill: true }) : emptyHint("No entries yet.", currentStage() ? "Choose <b>Add entry</b> and pick a skill. Competitor names can follow at the Definitive stage." : "Entries can be added once a registration stage opens.")}`;
   }
 
   /* ---- Host desk ---- */
   function viewHost() {
     const c = myCountry();
-    if (!c || !isHost(c)) return `<div class="empty">Host desk is for host countries.</div>`;
+    if (!c || !isHost(c)) return emptyHint("The Host desk is for host countries.", "");
     const h = S.hosts[c] || {};
     const mySkills = S.skills.filter((s) => s.host === c).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     const ids = new Set(mySkills.map((s) => s.id));
-    const received = S.entries.filter((e) => ids.has(e.skillId));
-    return `<div class="pagehead"><div><h1>${esc(countryName(c))} host desk</h1><p class="muted">Manage your skills, host information and documents, and see every entry received in your skills.</p></div>
-      <button class="btn primary" data-act="add-skill">Add skill</button></div>
-      <div class="grid2">
-        <div class="panel"><div class="panel-head"><h2>Host information</h2><button class="btn small" data-act="edit-host">Edit</button></div>
+    const received = S.entries.filter((e) => ids.has(e.skillId)), pend = received.filter((e) => decisionOf(e) === "Pending").length;
+    if (!["skills", "decisions", "info"].includes(S.sub.host)) S.sub.host = "skills";
+    const sub = S.sub.host;
+    let body;
+    if (sub === "info") body = `<div class="grid2">
+        <div class="panel"><div class="panel-head"><h2>Host information</h2><button class="btn small" data-act="edit-host">${icon("edit")} Edit</button></div>
           <dl class="facts"><dt>Host Secretariat</dt><dd>${esc(h.contact) || "<span class='muted'>Not set</span>"}</dd><dt>Email</dt><dd>${esc(h.email) || "—"}</dd><dt>Phone</dt><dd>${esc(h.phone) || "—"}</dd>
           <dt>Cities</dt><dd>${esc(h.cities) || "—"}</dd><dt>Announcement</dt><dd>${esc(h.announcement) || "—"}</dd></dl></div>
         <div class="panel"><div class="panel-head"><h2>Host documents</h2><button class="btn small" data-act="upload" data-scope="host" data-id="${esc(c)}">Upload</button></div>
-          ${docList(h.docs, "host", c, true)}</div>
-      </div>
-      <div class="panel"><div class="panel-head"><h2>Our skills</h2><span class="muted">${mySkills.length} skill${mySkills.length === 1 ? "" : "s"}</span></div>
-        ${mySkills.length ? `<div class="tablebox"><table><thead><tr><th>Skill</th><th>C1–C3</th><th class="num">Workstations</th><th class="num">Min–Max</th><th class="num">Entries</th><th class="num">Accepted</th><th>Demand</th><th>Status</th><th></th></tr></thead><tbody>
+          ${docList(h.docs, "host", c, true)}</div></div>`;
+    else if (sub === "decisions") body = `<div class="panel"><div class="panel-head"><h2>Entries received</h2><span class="muted">${received.filter(isActive).length} active · ${pend} without a decision</span></div>
+        ${received.length ? entryTable(received.sort((a, b) => (decisionOf(a) === "Pending" ? 0 : 1) - (decisionOf(b) === "Pending" ? 0 : 1)), { showSkill: true, decide: true }) : emptyHint("No entries in your skills yet.", "Countries add entries while a registration stage is open; they appear here for your decision.")}</div>`;
+    else body = `<div class="panel"><div class="panel-head"><h2>Our skills</h2><span class="muted">${mySkills.length} skill${mySkills.length === 1 ? "" : "s"}</span></div>
+        ${mySkills.length ? `<div class="tablebox"><table class="rt"><thead><tr><th>Skill</th><th>C1–C3 ${tip("c13")}</th><th class="num">Workstations</th><th class="num">Min–Max ${tip("minmax")}</th><th class="num">Entries</th><th class="num">Accepted</th><th>Against min/max ${tip("against")}</th><th>Status ${tip("status")}</th><th></th></tr></thead><tbody>
           ${mySkills.map((s) => { const d = demand(s); return `<tr><td><b>${esc(s.name)}</b><span class="sub">${esc(s.type || "Individual")}${s.venue ? " · " + esc(s.venue) : ""}</span></td>
-          <td class="num">${s.c1 ? fmtDate(s.c1) + (s.c3 ? "<span class='sub'>to " + fmtDate(s.c3) + "</span>" : "") : "<span class='muted'>TBC</span>"}</td><td class="num">${esc(s.workstations) || "—"}</td>
-          <td class="num">${d.min || d.max ? `${d.min || "–"}–${d.max || "–"}` : "—"}</td><td class="num">${d.n}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${statusPill(s.status)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td>
-          <td style="white-space:nowrap"><button class="btn small" data-act="edit-skill" data-id="${esc(s.id)}">Edit</button> <button class="btn small" data-act="open-skill" data-id="${esc(s.id)}">Open</button></td></tr>`; }).join("")}
-          </tbody></table></div>` : `<div class="empty">No skills yet. Choose <b>Add skill</b>; it starts as Proposed and becomes Official once you have accepted enough participants.</div>`}</div>
-      <div class="panel"><div class="panel-head"><h2>Entries received</h2><span class="muted">${received.filter(isActive).length} active · set each entry's decision</span></div>
-        ${received.length ? entryTable(received, { showSkill: true, decide: true }) : `<div class="empty">No entries in your skills yet.</div>`}</div>`;
+          <td class="num">${s.c1 ? fmtDate(s.c1) + (s.c3 ? "<span class='sub'>to " + fmtDate(s.c3) + "</span>" : "") : "<span class='pill warn'>Dates missing</span>"}</td><td class="num">${esc(s.workstations) || "—"}</td>
+          <td class="num">${d.min || d.max ? `${d.min || "–"}–${d.max || "–"}` : "<span class='pill warn'>Not set</span>"}</td><td class="num">${d.n}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${statusPill(s.status)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td>
+          <td style="white-space:nowrap"><button class="btn small" data-act="edit-skill" data-id="${esc(s.id)}">${icon("edit")} Edit</button> <button class="btn small" data-act="open-skill" data-id="${esc(s.id)}">Open</button></td></tr>`; }).join("")}
+          </tbody></table></div>` : emptyHint("No skills yet.", "Choose <b>Add skill</b>. It starts as Proposed and becomes an Official Skill once it meets the minimum participation rule.")}</div>`;
+    return `<div class="pagehead"><div><h1>${esc(countryName(c))} host desk</h1>${intro("Your skills, the entries received in them, and your host information.", "Add each skill you host with its dates, venue and minimum and maximum entries. Record a decision on every entry received: Accepted, Reserve (waiting list) or Withdrawn. Host information and documents are shown to every country.")}</div>
+      ${sub === "skills" ? `<button class="btn primary" data-act="add-skill">${icon("plus")} Add skill</button>` : ""}</div>
+      ${subnav("host", [["skills", "My skills", mySkills.length ? String(mySkills.length) : ""], ["decisions", "Entry decisions", pend || ""], ["info", "Host information"]], "Host desk sections")}
+      ${body}`;
   }
 
   /* ---- Delegation ---- */
   function viewDelegation() {
     const c = myCountry();
-    if (!c) return `<div class="empty">Choose a country in "Acting for" to manage its delegation.</div>`;
+    if (!c) return emptyHint("No country chosen.", `Choose <b>Act for a country</b> in the account menu to manage its delegation. <button type="button" class="btn small" data-act="open-acct">Act for a country</button>`);
     const mine = S.delegates.filter((d) => d.country === c);
     const open = delegOpen(), can = canManageDelegation(c);
     const total = roles().reduce((a, r) => a + (Number(r.max) || 0), 0);
     return `<div class="pagehead"><div><h1>${esc(countryName(c))} delegation</h1>
-      <p class="muted">Register your country's representatives. Each role has a set number of places, decided by the Central Secretariat.</p></div></div>
+      ${intro("Register your country's representatives.", "Each role has a set number of places, decided by the Central Secretariat. The Technical Delegate takes part in the Jury Chairperson draw at the Organizing Committee meeting.")}</div></div>
       ${delegBanner()}
-      <div class="stats"><div class="stat"><b>${mine.length}<span style="font-size:1rem;color:var(--muted)"> / ${total}</span></b><span>Registered</span></div>
-        ${roles().map((r) => { const n = mine.filter((d) => d.role === r.id).length; return `<div class="stat"><b>${n}<span style="font-size:1rem;color:var(--muted)"> / ${esc(r.max)}</span></b><span>${esc(r.name)}</span></div>`; }).join("")}</div>
+      ${statCards([[`${mine.length}<small> / ${total}</small>`, "Registered"], ...roles().map((r) => [`${mine.filter((d) => d.role === r.id).length}<small> / ${esc(r.max)}</small>`, esc(r.name)])])}
       ${roles().map((r) => { const list = mine.filter((d) => d.role === r.id); const full = list.length >= (Number(r.max) || 0);
         return `<div class="panel"><div class="panel-head"><h2>${esc(r.name)} <span class="muted num" style="font-size:1rem;font-weight:500">${list.length} of ${esc(r.max)}</span></h2>
           ${can ? (open && !full ? `<button class="btn small primary" data-act="add-delegate" data-role="${esc(r.id)}">Add ${esc(r.name)}</button>` : `<span class="muted">${!open ? "Registration closed" : "All places filled"}</span>`) : ""}</div>
-          ${list.length ? delegateTable(list, can && (open || S.isCentral)) : `<div class="empty">No ${esc(r.name)} registered yet.</div>`}
+          ${list.length ? delegateTable(list, can && (open || S.isCentral)) : emptyHint(`No ${esc(r.name)} registered yet.`, can && open && !full ? `Add one with <b>Add ${esc(r.name)}</b>.` : "")}
           ${list.length > (Number(r.max) || 0) ? `<div class="note warn">${list.length - r.max} more than the ${esc(r.max)} place${Number(r.max) === 1 ? "" : "s"} now allowed. Remove someone, or ask the Central Secretariat to raise the number.</div>` : ""}</div>`; }).join("")}
       ${mine.some((d) => !roles().some((r) => r.id === d.role)) ? `<div class="panel"><h2>Roles no longer in use</h2>${delegateTable(mine.filter((d) => !roles().some((r) => r.id === d.role)), can)}</div>` : ""}`;
   }
   function delegateTable(list, editable) {
-    return `<div class="tablebox"><table><thead><tr><th>Name</th><th>Position and organisation</th><th>Email</th><th>Phone</th><th></th></tr></thead><tbody>
+    return `<div class="tablebox"><table class="rt"><thead><tr><th>Name</th><th>Position and organisation</th><th>Email</th><th>Phone</th><th></th></tr></thead><tbody>
       ${list.map((d) => `<tr><td><b>${esc(d.name)}</b>${d.notes ? `<span class="sub">${esc(d.notes)}</span>` : ""}</td><td>${esc(d.position) || "—"}</td><td>${esc(d.email) || "—"}</td><td class="num">${esc(d.phone) || "—"}</td>
-        <td style="white-space:nowrap">${editable ? `<button class="btn small" data-act="edit-delegate" data-id="${esc(d.id)}">Edit</button> <button class="btn small danger" data-act="del-delegate" data-id="${esc(d.id)}">Remove</button>` : ""}</td></tr>`).join("")}
+        <td style="white-space:nowrap">${editable ? `<button class="btn small" data-act="edit-delegate" data-id="${esc(d.id)}">Edit</button> <button class="btn small danger" data-act="del-delegate" data-id="${esc(d.id)}">${icon("trash")} Remove</button>` : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
   }
 
@@ -460,65 +759,79 @@
     return `<div class="panel"><div class="panel-head"><div><h2>Skill sectors</h2><span class="muted">The Provisional registration round calls skills sector by sector, A to Z within each sector.</span></div>
         <div class="factions">${none.length ? `<span class="pill warn">${none.length} without a sector</span>` : `<span class="pill good">All skills have a sector</span>`}</div></div>
       <div class="filters">${sectors().map((sec) => `<span class="pill">${esc(sec)} · ${count(sec)}</span>`).join("")}</div>
-      ${list.length ? `<form class="f" data-form="sectors"><div class="tablebox"><table><thead><tr><th>Host</th><th>Skill</th><th>Type</th><th style="min-width:280px">Sector</th></tr></thead><tbody>
+      ${list.length ? `<form class="f" data-form="sectors" data-track="1"><div class="tablebox"><table class="fix"><thead><tr><th>Host</th><th>Skill</th><th>Type</th><th style="min-width:280px">Sector</th></tr></thead><tbody>
         ${list.map((sk) => `<tr><td><span class="host">${esc(sk.host)}</span></td><td><b>${esc(sk.name)}</b></td><td>${esc(sk.type || "Individual")}</td>
           <td><select name="sector-${esc(sk.id)}" data-skill="${esc(sk.id)}" data-suggest="${esc(suggestedSector(sk))}" aria-label="Sector of ${esc(sk.name)}" style="width:100%"><option value="">— Choose a sector —</option>${sectors().map((sec) => `<option ${sk.sector === sec ? "selected" : ""}>${esc(sec)}</option>`).join("")}</select></td></tr>`).join("")}
         </tbody></table></div>
         <div class="factions">${canSuggest ? `<button type="button" class="btn" data-act="sector-suggest">Fill in the usual sector for skills without one</button>` : ""}<button class="btn primary" type="submit">Save sectors</button></div></form>` : `<div class="empty">No active skills yet.</div>`}</div>`;
   }
+  const CENTRAL_SUBS = [["overview", "Overview"], ["settings", "Settings"], ["accounts", "Accounts"], ["sectors", "Sectors"], ["demand", "Demand & decisions"], ["log", "Log"]];
+  function accountsPanel() {
+    const pendingUsers = S.users.filter((u) => u.status === "pending");
+    const otherUsers = S.users.filter((u) => u.status !== "pending").sort((a, b) => (a.role === b.role ? 0 : a.role === "central" ? -1 : 1) || (a.name || "").localeCompare(b.name || ""));
+    return `<div class="panel"><div class="panel-head"><h2>Account requests</h2>${pendingUsers.length ? `<span class="pill warn">${pendingUsers.length} waiting</span>` : ""}</div>
+        ${pendingUsers.length ? `<div class="hits">${pendingUsers.map((u) => `<div class="hit"><span><b>${esc(u.name)}</b> <span class="muted">${esc(u.email)}</span> asks to join as <b>${esc(countryName(u.country))}</b></span>
+          <span class="factions"><button class="btn small" data-act="user-delete" data-id="${esc(u.id)}" data-what="decline">Decline</button><button class="btn small primary" data-act="user-approve" data-id="${esc(u.id)}">${icon("check")} Approve</button></span></div>`).join("")}</div>` : emptyHint("No pending requests.", "Country Secretariat staff can request an account from the sign-in page.")}</div>
+      <div class="panel"><h2>Create an account</h2>
+        <form class="f" data-form="new-user"><div class="frow"><label class="fl">Full name<input type="text" name="name" id="nu-name" required maxlength="100"></label>
+          <label class="fl">Email<input type="email" name="email" id="nu-email" required maxlength="160"></label>
+          <label class="fl">Role<select name="role" id="nu-role"><option value="CENTRAL">Central Secretariat</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n} Secretariat</option>`).join("")}</select></label></div>
+          <p class="err" id="form-err" hidden></p>
+          <div class="factions"><button class="btn primary" type="submit">Create account</button></div></form>
+        ${S.newPw ? `<div class="note"><b>Temporary password for ${esc(S.newPw.name)}:</b> <code class="pw" id="new-pw">${esc(S.newPw.password)}</code> <button class="btn small" data-act="copy-pw">Copy</button>
+          <span class="muted" style="display:block;margin-top:4px">Shown only once. Share it privately; they set their own password at first sign-in.</span></div>` : ""}</div>
+      <div class="panel"><div class="panel-head"><h2>Accounts</h2><span class="muted">${otherUsers.length}</span></div>
+        ${otherUsers.length ? `<div class="tablebox"><table class="rt accounts"><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>${otherUsers.map((u) => `<tr>
+          <td><b>${esc(u.name)}</b><span class="sub">${esc(u.email)}</span></td>
+          <td><select data-change="user-role" data-id="${esc(u.id)}" aria-label="Role of ${esc(u.name)}" ${u.id === S.uid ? "disabled" : ""}><option value="CENTRAL" ${u.role === "central" ? "selected" : ""}>Central Secretariat</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${u.role === "country" && u.country === c ? "selected" : ""}>${n}${isHost(c) ? " (host)" : ""}</option>`).join("")}</select></td>
+          <td><span class="pill ${u.status === "active" ? "good" : u.status === "disabled" ? "bad" : "warn"}">${u.status === "active" ? "Active" : u.status === "disabled" ? "Disabled" : esc(u.status)}</span></td>
+          <td><span title="${u.lastLogin ? esc(fmtWhen(u.lastLogin)) : ""}">${u.lastLogin ? esc(fmtAgo(u.lastLogin)) : `<span class="muted">Never</span>`}</span></td>
+          <td class="act">${u.id === S.uid ? `<span class="pill info">You</span>` : menu(`Actions for ${u.name}`, [
+            ["Reset password", `data-act="user-reset" data-id="${esc(u.id)}"`, { icon: "key" }],
+            [u.status === "disabled" ? "Enable account" : "Disable account", `data-act="user-toggle" data-id="${esc(u.id)}"`, { icon: u.status === "disabled" ? "check" : "x" }],
+            ["Delete account", `data-act="user-delete" data-id="${esc(u.id)}"`, { icon: "trash", danger: true }]])}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        <div class="muted" style="font-size:.9rem">Central Secretariat accounts see the Central tab and can act for any country. Country Secretariat accounts manage only their own country; host countries also get the Host desk.</div></div>`;
+  }
   function viewCentral() {
     const live = [...S.skills].sort((a, b) => (a.host || "").localeCompare(b.host || "") || (a.name || "").localeCompare(b.name || ""));
-    const pendingUsers = S.users.filter((u) => u.status === "pending");
-    const otherUsers = S.users.filter((u) => u.status !== "pending");
     const entries = [...S.entries].sort((a, b) => ((skillById(a.skillId) || {}).name || "").localeCompare((skillById(b.skillId) || {}).name || "") || a.country.localeCompare(b.country));
-    return `<div class="pagehead"><div><h1>Central Secretariat</h1><p class="muted">Settings, accounts, demand vs capacity, entry decisions and the activity log.</p></div>
-      <div class="filters"><a class="btn" href="/api/export/entries.csv">Export entries</a><a class="btn" href="/api/export/delegates.csv">Export delegations</a><a class="btn" href="/api/export/skills.csv">Export skills</a></div></div>
-      ${formerHostsPanel()}
-      ${sectorsPanel()}
-      <div class="grid2">
+    if (!CENTRAL_SUBS.some(([k]) => k === S.sub.central)) S.sub.central = "overview";
+    const sub = S.sub.central, pu = S.users.filter((u) => u.status === "pending").length, noSec = S.skills.filter((sk) => sk.status !== "Withdrawn" && isHost(sk.host) && !sk.sector).length;
+    const pe = S.entries.filter((e) => decisionOf(e) === "Pending").length;
+    const counts = { accounts: pu, sectors: noSec, demand: pe };
+    let body = "";
+    if (sub === "overview") {
+      const todo = homeTodo().filter((t) => t.tone !== "live");
+      const actSkills = S.skills.filter((s) => s.status !== "Withdrawn");
+      body = `<section class="panel"><div class="panel-head"><h2>Needs attention</h2>${todo.length ? `<span class="pill warn">${todo.length}</span>` : ""}</div>
+          ${todo.length ? `<ol class="todo">${todo.map((t) => `<li class="${t.tone}"><span class="ti">${icon(t.ic)}</span><div class="tt"><b>${esc(t.title)}</b><small>${esc(t.text)}</small></div><a class="btn" href="${esc(t.href)}">${esc(t.btn)}</a></li>`).join("")}</ol>` : `<div class="note good"><b>Nothing needs attention.</b> Account requests, sectors, TBD skills and entry decisions are all up to date.</div>`}</section>
+        ${statCards([[actSkills.length, "Skills"], [actSkills.filter((s) => s.status === "Official").length, "Official Skills"], [actSkills.filter((s) => s.status === "TBD").length, "TBD"], [S.totals.entries, "Entries"], [S.totals.countries, "Countries entering"], [S.delegates.length, "Delegates"]])}
+        ${stageStrip()}
+        <div class="panel"><div class="panel-head"><h2>Exports</h2><span class="muted">CSV files for spreadsheets</span></div>
+          <div class="filters"><a class="btn" href="/api/export/entries.csv">${icon("download")} Entries</a><a class="btn" href="/api/export/delegates.csv">${icon("download")} Delegations</a><a class="btn" href="/api/export/skills.csv">${icon("download")} Skills</a></div></div>
+        ${formerHostsPanel()}
+        <div class="panel"><h2>Delegations by country</h2>
+          <div class="tablebox"><table class="fix"><thead><tr><th>Country</th>${roles().map((r) => `<th class="num">${esc(r.name)}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>
+            ${COUNTRIES.map(([c, n]) => { const mine = S.delegates.filter((d) => d.country === c); return `<tr><td>${esc(n)}</td>${roles().map((r) => { const k = mine.filter((d) => d.role === r.id).length; return `<td class="num"${k > r.max ? ' style="color:var(--bad);font-weight:700"' : ""}>${k}/${esc(r.max)}</td>`; }).join("")}<td class="num"><b>${mine.length}</b></td></tr>`; }).join("")}
+          </tbody></table></div>
+          <div class="muted" style="font-size:.9rem">Use <b>Act for a country</b> in the account menu to open a country's delegation and see names.</div></div>`;
+    } else if (sub === "settings") {
+      body = `<div class="grid2">
         <div class="panel"><h2>Settings</h2>
-          <form class="f" data-form="settings"><div class="frow">
+          <form class="f" data-form="settings" data-track="1"><div class="frow">
             <label class="fl">Competition window opens<input type="date" name="windowStart" id="set-ws" value="${esc(S.settings.windowStart)}"></label>
             <label class="fl">Competition window closes<input type="date" name="windowEnd" id="set-we" value="${esc(S.settings.windowEnd)}"></label></div>
             <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:600;margin-bottom:6px">Registration periods <span class="muted" style="font-weight:400">· Country Secretariats can add or update entries only while a stage is open</span></legend>
             ${STAGES.map((st) => `<div class="frow"><label class="fl">${st} opens<input type="date" name="${st}-open" id="reg-${st}-open" value="${esc((reg()[st] || {}).open)}"></label><label class="fl">${st} closes<input type="date" name="${st}-close" id="reg-${st}-close" value="${esc((reg()[st] || {}).close)}"></label></div>`).join("")}</fieldset>
-            <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:600;margin-bottom:6px">Minimum participation <span class="muted" style="font-weight:400">· general rule for an Official Skill; skills below it are TBD</span></legend>
+            <fieldset style="border:0;padding:0;margin:0;display:grid;gap:8px"><legend style="font-weight:600;margin-bottom:6px">Minimum participation ${tip("rule")} <span class="muted" style="font-weight:400">· general rule for an Official Skill; skills below it are TBD</span></legend>
             <div class="frow"><label class="fl">Minimum competitors<input type="number" name="mpCompetitors" id="mp-c" min="1" max="500" required value="${esc(ruleNow().competitors)}"></label>
               <label class="fl">Minimum countries<input type="number" name="mpCountries" id="mp-n" min="1" max="${COUNTRIES.length}" required value="${esc(ruleNow().countries)}"></label>
               <label class="fl">In team skills, count<select name="mpTeamAs" id="mp-t"><option value="members" ${ruleNow().teamAs !== "team" ? "selected" : ""}>each team member as a competitor</option><option value="team" ${ruleNow().teamAs === "team" ? "selected" : ""}>each team as one competitor</option></select></label></div></fieldset>
             <fieldset style="border:0;padding:0;margin:0;display:grid;gap:6px"><legend style="font-weight:600;margin-bottom:6px">Host countries</legend>
             <div class="frow">${COUNTRIES.map(([c, n]) => `<label class="chk"><input type="checkbox" name="host" id="host-${c}" value="${c}" ${isHost(c) ? "checked" : ""}> ${n}</label>`).join("")}</div></fieldset>
             <div class="factions"><button class="btn primary" type="submit">Save settings</button></div></form></div>
-        <div class="panel"><h2>Accounts</h2>
-          ${pendingUsers.length ? `<div class="hits">${pendingUsers.map((u) => `<div class="hit"><span><b>${esc(u.name)}</b> <span class="muted">${esc(u.email)}</span> asks to join as <b>${esc(countryName(u.country))}</b></span>
-            <span><button class="btn small primary" data-act="user-approve" data-id="${esc(u.id)}">Approve</button> <button class="btn small" data-act="user-delete" data-id="${esc(u.id)}">Decline</button></span></div>`).join("")}</div>` : `<div class="muted">No pending requests.</div>`}
-          <form class="f" data-form="new-user"><div class="frow"><label class="fl">Full name<input type="text" name="name" id="nu-name" required maxlength="100"></label>
-            <label class="fl">Email<input type="email" name="email" id="nu-email" required maxlength="160"></label>
-            <label class="fl">Role<select name="role" id="nu-role"><option value="CENTRAL">Central Secretariat</option>${COUNTRIES.map(([c, n]) => `<option value="${c}">${n} Secretariat</option>`).join("")}</select></label></div>
-            <div class="factions"><button class="btn primary" type="submit">Create account</button></div></form>
-          ${S.newPw ? `<div class="note"><b>Temporary password for ${esc(S.newPw.name)}:</b> <code class="pw" id="new-pw">${esc(S.newPw.password)}</code> <button class="btn small" data-act="copy-pw">Copy</button>
-            <span class="muted" style="display:block;margin-top:4px">Shown only once. Share it privately; they set their own password at first sign-in.</span></div>` : ""}
-          ${otherUsers.length ? `<div class="tablebox"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>${otherUsers.map((u) => `<tr>
-            <td><b>${esc(u.name)}</b><span class="sub">${esc(u.email)}</span></td>
-            <td><select data-change="user-role" data-id="${esc(u.id)}" aria-label="Role" ${u.id === S.uid ? "disabled" : ""}><option value="CENTRAL" ${u.role === "central" ? "selected" : ""}>Central Secretariat</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${u.role === "country" && u.country === c ? "selected" : ""}>${n}${isHost(c) ? " (host)" : ""}</option>`).join("")}</select></td>
-            <td><span class="pill ${u.status === "active" ? "good" : u.status === "disabled" ? "bad" : "warn"}">${esc(u.status)}</span>${u.lastLogin ? `<span class="sub">Last in ${fmtWhen(u.lastLogin)}</span>` : ""}</td>
-            <td style="min-width:160px">${u.id === S.uid ? `<span class="muted">You</span>` : `<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn small" data-act="user-reset" data-id="${esc(u.id)}">Reset password</button> <button class="btn small" data-act="user-toggle" data-id="${esc(u.id)}">${u.status === "disabled" ? "Enable" : "Disable"}</button> <button class="btn small danger" data-act="user-delete" data-id="${esc(u.id)}">Delete</button></div>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
-          <div class="muted" style="font-size:.9rem">Central Secretariat accounts see this tab and can act for any country. Country Secretariat accounts manage only their own country; host countries also get the Host desk.</div></div>
-      </div>
-      <div class="panel"><div class="panel-head"><h2>Demand vs capacity</h2><span class="muted">Active entries exclude Withdrawn and Reserve · General rule: ${esc(ruleText(ruleNow()))}</span></div>
-        ${live.length ? `<div class="tablebox"><table><thead><tr><th>Host</th><th>Skill</th><th class="num">Min</th><th class="num">Max</th><th class="num">Entries</th><th class="num">Countries</th><th class="num">Accepted</th><th>General rule</th><th>Demand</th><th>Rule to apply</th><th>Status</th></tr></thead><tbody>
-          ${live.map((s) => { const d = demand(s), gr = entryRule(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td>${rulePill(gr)}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${formerHostPill(s)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
-          </tbody></table></div>` : `<div class="empty">No skills yet.</div>`}</div>
-      <div class="panel"><div class="panel-head"><h2>Entry decisions</h2><span class="muted">Set each entry's decision; edit an entry to change its stage</span></div>
-        ${entries.length ? entryTable(entries, { showSkill: true, decide: true }) : `<div class="empty">No entries yet. Country Secretariats add them from their entries page.</div>`}</div>
-      <div class="panel"><div class="panel-head"><h2>Event logo</h2><span class="muted">Shown at the top left of every page and on the sign-in page</span></div>
-        <div class="logo-preview"><img src="${logoSrc()}" alt="Current event logo"><span>WorldSkills ASEAN 2027</span></div>
-        <form class="f" data-form="logo"><div class="frow"><label class="fl">New logo <small>PNG, JPG or WEBP, up to 2 MB. Use a white or light logo with a transparent background, at least 96 px tall, as it sits on the navy bar.</small><input type="file" name="file" id="logo-file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" required></label></div>
-          <p class="err" id="form-err" hidden></p>
-          <div class="factions">${(S.settings.branding || {}).logoId ? `<button type="button" class="btn" data-act="logo-reset">Restore default logo</button>` : ""}<button class="btn primary" type="submit">Upload logo</button></div></form></div>
-      <div class="grid2">
         <div class="panel"><h2>Delegation registration</h2>
-          <form class="f" data-form="roles">
+          <form class="f" data-form="roles" data-track="1">
             <div class="frow"><label class="fl">Registration opens<input type="date" name="dOpen" id="dl-open" value="${esc((S.settings.delegationReg || {}).open)}"></label>
               <label class="fl">Registration closes<input type="date" name="dClose" id="dl-close" value="${esc((S.settings.delegationReg || {}).close)}"></label></div>
             <div class="tablebox"><table><thead><tr><th>Role</th><th class="num">Places per country</th><th>Remove</th></tr></thead><tbody>
@@ -530,22 +843,34 @@
             <input type="hidden" name="rcount" value="${roles().length}">
             <p class="muted" style="margin:0;font-size:.9rem">A role with people registered can't be removed; ask the countries to remove them first. Lowering a number below what a country already registered flags it on their page.</p>
             <div class="factions"><button class="btn primary" type="submit">Save delegation settings</button></div></form></div>
-        <div class="panel"><h2>Delegations by country</h2>
-          <div class="tablebox"><table><thead><tr><th>Country</th>${roles().map((r) => `<th class="num">${esc(r.name)}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>
-            ${COUNTRIES.map(([c, n]) => { const mine = S.delegates.filter((d) => d.country === c); return `<tr><td>${esc(n)}</td>${roles().map((r) => { const k = mine.filter((d) => d.role === r.id).length; return `<td class="num"${k > r.max ? ' style="color:var(--bad);font-weight:700"' : ""}>${k}/${esc(r.max)}</td>`; }).join("")}<td class="num"><b>${mine.length}</b></td></tr>`; }).join("")}
-          </tbody></table></div>
-          <div class="muted" style="font-size:.9rem">Use "Acting for" to open a country's delegation and see names.</div></div>
       </div>
-      <div class="panel"><h2>Activity log</h2>
-        ${S.log.length ? `<div class="tablebox"><table><thead><tr><th>When</th><th>Who</th><th>As</th><th>What</th></tr></thead><tbody>${S.log.map((l) => `<tr><td class="num" style="white-space:nowrap">${fmtWhen(l.at)}</td><td>${esc(nameOf(l.by))}</td><td>${esc(asLabel(l.as))}</td><td><b>${esc(l.action)}</b> <span class="muted">${esc(l.detail)}</span></td></tr>`).join("")}</tbody></table></div>` : `<div class="muted">No activity yet.</div>`}</div>`;
+      <div class="panel"><div class="panel-head"><h2>Event logo</h2><span class="muted">Shown at the top left of every page and on the sign-in page</span></div>
+        <div class="logo-preview"><img src="${logoSrc()}" alt="Current event logo"><span>WorldSkills ASEAN 2027</span></div>
+        <form class="f" data-form="logo"><div class="frow"><label class="fl">New logo <small>PNG, JPG or WEBP, up to 2 MB. Use a white or light logo with a transparent background, at least 96 px tall, as it sits on the navy bar.</small><input type="file" name="file" id="logo-file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" required></label></div>
+          <p class="err" id="form-err" hidden></p>
+          <div class="factions">${(S.settings.branding || {}).logoId ? `<button type="button" class="btn" data-act="logo-reset">Restore default logo</button>` : ""}<button class="btn primary" type="submit">Upload logo</button></div></form></div>`;
+    } else if (sub === "accounts") body = accountsPanel();
+    else if (sub === "sectors") body = formerHostsPanel() + sectorsPanel();
+    else if (sub === "demand") body = `
+      <div class="panel"><div class="panel-head"><h2>Demand vs capacity</h2><span class="muted">Active entries exclude Withdrawn and Reserve · General rule: ${esc(ruleText(ruleNow()))}</span></div>
+        ${live.length ? `<div class="tablebox"><table class="rt"><thead><tr><th>Host</th><th>Skill</th><th class="num">Min</th><th class="num">Max</th><th class="num">Entries</th><th class="num">Countries</th><th class="num">Accepted</th><th>General rule ${tip("rule")}</th><th>Against min/max ${tip("against")}</th><th>Rule to apply</th><th>Status ${tip("status")}</th></tr></thead><tbody>
+          ${live.map((s) => { const d = demand(s), gr = entryRule(s); return `<tr class="click" data-act="open-skill" data-id="${esc(s.id)}" tabindex="0"><td><span class="host">${esc(s.host)}</span></td><td><b>${esc(s.name)}</b></td><td class="num">${d.min || "—"}</td><td class="num">${d.max || "—"}</td><td class="num">${d.n}</td><td class="num">${d.countries}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td>${rulePill(gr)}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${esc(d.rule)}</td><td>${statusPill(s.status)}${formerHostPill(s)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td></tr>`; }).join("")}
+          </tbody></table></div>` : `<div class="empty">No skills yet.</div>`}</div>
+      <div class="panel"><div class="panel-head"><h2>Entry decisions</h2><span class="muted">Set each entry's decision; edit an entry to change its stage</span></div>
+        ${entries.length ? entryTable(entries, { showSkill: true, decide: true }) : emptyHint("No entries yet.", "Country Secretariats add them from their Entries page while a registration stage is open.")}</div>`;
+    else body = `<div class="panel"><h2>Activity log</h2>
+        ${S.log.length ? `<div class="tablebox"><table class="rt"><thead><tr><th>When</th><th>Who</th><th>As</th><th>What</th></tr></thead><tbody>${S.log.map((l) => `<tr><td class="num" style="white-space:nowrap">${fmtWhen(l.at)}</td><td>${esc(nameOf(l.by))}</td><td>${esc(asLabel(l.as))}</td><td><b>${esc(l.action)}</b> <span class="muted">${esc(l.detail)}</span></td></tr>`).join("")}</tbody></table></div>` : emptyHint("No activity yet.", "Every change made in the registry is listed here.")}</div>`;
+    return `<div class="pagehead"><div><h1>Central Secretariat</h1><p class="muted">${esc({ overview: "What needs attention, the figures and the exports.", settings: "Dates, the minimum participation rule, host countries, delegation places and the event logo.", accounts: "Account requests and every Secretariat account.", sectors: "The sector of each skill, used by the registration round.", demand: "Entries against each skill's minimum and maximum, and every entry's decision.", log: "Every change made in the registry." }[sub])}</p></div></div>
+      ${subnav("central", CENTRAL_SUBS.map(([k, l]) => [k, l, counts[k] || ""]), "Central sections")}
+      ${body}`;
   }
 
   /* ---------- modal & forms ---------- */
-  function openModal(html) { const m = $("#modal"); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false; }
+  function openModal(html) { const m = $("#modal"), was = m.hidden; m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">${html}</div>`; m.hidden = false; const h = m.querySelector(".sheet-head h2"); if (h) h.id = "sheet-t"; enhance(m); if (was) { const f = m.querySelector("input:not([type=hidden]), select, textarea") || m.querySelector(".x"); if (f) f.focus({ preventScroll: true }); } }
   function closeModal() { const m = $("#modal"); m.hidden = true; m.innerHTML = ""; S.openSkill = null; S.pendingDel = null; if (S.deferred) setTimeout(scheduleRefresh, 0); }
   function formSheet(title, sub, body) {
     S.openSkill = null;
-    openModal(`<div class="sheet-head"><div><h2>${esc(title)}</h2>${sub ? `<span style="color:var(--band-muted)">${esc(sub)}</span>` : ""}</div><button class="x" data-act="close">Close</button></div><div class="sheet-body">${body}</div>`);
+    openModal(`<div class="sheet-head"><div><h2>${esc(title)}</h2>${sub ? `<span style="color:var(--band-muted)">${esc(sub)}</span>` : ""}</div><button class="x" data-act="close" aria-label="Close">${icon("x")}<span>Close</span></button></div><div class="sheet-body">${body}</div>`);
     const first = $("#modal input, #modal select, #modal textarea"); if (first) first.focus();
   }
   const opt = (list, cur) => list.map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
@@ -651,13 +976,14 @@
       return;
     }
     if (kind === "signup") {
-      if (String(fd.get("password") || "").length < 10) return formErr("Use a password of at least 10 characters.");
+      if (String(fd.get("password") || "").length < 10) return fieldErr(form, "password", "Use a password of at least 10 characters.");
       const ok = await hold(api("POST", "/api/auth/register", { name: v("name"), email: v("email"), password: String(fd.get("password") || ""), country: v("country") }, "Request sent to the Central Secretariat", { auth: true }));
       if (ok) startLive();
       return;
     }
     if (kind === "password") {
-      if (fd.get("next") !== fd.get("again")) return formErr("The new passwords don't match.");
+      if (String(fd.get("next") || "").length < 10) return fieldErr(form, "next", "Use a password of at least 10 characters.");
+      if (fd.get("next") !== fd.get("again")) return fieldErr(form, "again", "The new passwords don't match.");
       if (await hold(api("POST", "/api/auth/password", { current: String(fd.get("current") || ""), next: String(fd.get("next") || "") }, "Password changed"))) { S.pwPrompted = true; closeModal(); render(); }
       return;
     }
@@ -668,49 +994,51 @@
       return;
     }
     if (kind === "logo") {
-      const file = fd.get("file"); if (!file || !file.size) return formErr("Choose an image file.");
+      const file = fd.get("file"); if (!file || !file.size) return fieldErr(form, "file", "Choose an image file.");
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       const type = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" }[ext];
-      if (!type) return formErr("Use a PNG, JPG or WEBP image.");
-      if (file.size > 2 * 1024 * 1024) return formErr("The logo is over 2 MB. Export a smaller version and try again.");
+      if (!type) return fieldErr(form, "file", "Use a PNG, JPG or WEBP image.");
+      if (file.size > 2 * 1024 * 1024) return fieldErr(form, "file", "The logo is over 2 MB. Export a smaller version and try again.");
       if (await hold(api("POST", `/api/branding/logo?${new URLSearchParams({ name: file.name })}`, file, "Event logo updated", { raw: true, type }))) { form.reset(); syncLogo(); }
       return;
     }
     if (kind === "sectors") {
       const skills = {};
       for (const sel of form.querySelectorAll("select[data-skill]")) { const sk = skillById(sel.dataset.skill); if (sk && (sk.sector || "") !== sel.value) skills[sk.id] = sel.value; }
-      if (!Object.keys(skills).length) { toast("No changes to save."); return; }
-      await hold(api("PUT", "/api/settings/sectors", { skills }, "Sectors saved"));
+      if (!Object.keys(skills).length) { S.dirty = null; updateDirty(); toast("No changes to save."); return; }
+      if (await hold(api("PUT", "/api/settings/sectors", { skills }, "Sectors saved"))) { S.dirty = null; render(true); }
       return;
     }
     if (kind === "settings") {
       const hosts = fd.getAll("host");
-      if (v("windowStart") && v("windowEnd") && v("windowEnd") < v("windowStart")) { toast("The window must close after it opens."); return; }
+      if (v("windowStart") && v("windowEnd") && v("windowEnd") < v("windowStart")) return fieldErr(form, "windowEnd", "The window must close after it opens.");
       const registration = {};
       for (const st of STAGES) {
         const o = v(st + "-open"), c = v(st + "-close");
-        if ((o && !c) || (!o && c)) { toast(`Set both dates for the ${st} stage, or neither.`); return; }
-        if (o && c && c < o) { toast(`The ${st} stage must close after it opens.`); return; }
+        if (o && !c) return fieldErr(form, st + "-close", `Set the closing date of the ${st} stage too, or clear both.`);
+        if (!o && c) return fieldErr(form, st + "-open", `Set the opening date of the ${st} stage too, or clear both.`);
+        if (o && c && c < o) return fieldErr(form, st + "-close", `The ${st} stage must close after it opens.`);
         registration[st] = { open: o, close: c };
       }
-      await hold(api("PUT", "/api/settings", { windowStart: v("windowStart"), windowEnd: v("windowEnd"), hostCountries: hosts, registration, minParticipation: { competitors: Number(v("mpCompetitors")), countries: Number(v("mpCountries")), teamAs: v("mpTeamAs") } }, "Settings saved"));
+      for (const [k, max] of [["mpCompetitors", 500], ["mpCountries", COUNTRIES.length]]) { const x = Number(v(k)); if (!Number.isInteger(x) || x < 1 || x > max) return fieldErr(form, k, `Enter a whole number from 1 to ${max}.`); }
+      if (await hold(api("PUT", "/api/settings", { windowStart: v("windowStart"), windowEnd: v("windowEnd"), hostCountries: hosts, registration, minParticipation: { competitors: Number(v("mpCompetitors")), countries: Number(v("mpCountries")), teamAs: v("mpTeamAs") } }, "Settings saved"))) { S.dirty = null; render(true); }
       return;
     }
     if (kind === "skill") {
       const data = { host: v("host"), name: v("name"), type: v("type"), teamSize: v("type") === "Team" ? n("teamSize") : "", status: v("status") || "Proposed", city: v("city"), venue: v("venue"),
         c1: v("c1"), c3: v("c3"), workstations: n("workstations"), min: n("min"), max: n("max"), infra: v("infra"), consumables: v("consumables"),
         techLead: v("techLead"), workshopManager: v("workshopManager"), gaps: v("gaps"), notes: v("notes") };
-      if (!data.name) return formErr("Enter the skill name.");
-      if (data.min !== "" && data.max !== "" && data.min > data.max) return formErr("Minimum entries can't be more than the maximum.");
-      if (data.max !== "" && data.workstations !== "" && data.max > data.workstations) return formErr("Maximum entries can't be more than the workstations available.");
-      if (data.c1 && data.c3 && data.c3 < data.c1) return formErr("C3 must be on or after C1.");
+      if (!data.name) return fieldErr(form, "name", "Enter the skill name.");
+      if (data.min !== "" && data.max !== "" && data.min > data.max) return fieldErr(form, "min", "Minimum entries can't be more than the maximum.");
+      if (data.max !== "" && data.workstations !== "" && data.max > data.workstations) return fieldErr(form, "max", "Maximum entries can't be more than the workstations available.");
+      if (data.c1 && data.c3 && data.c3 < data.c1) return fieldErr(form, "c3", "C3 must be on or after C1.");
       if (S.isCentral) data.open = fd.get("open") === "on";
       const res = await hold(api(id ? "PUT" : "POST", id ? `/api/skills/${encodeURIComponent(id)}` : "/api/skills", data, id ? "Skill saved" : "Skill added"));
       if (res) { closeModal(); render(); if (res.note) toast("Note: " + res.note); }
       return;
     }
     if (kind === "entry") {
-      const skillId = v("skillId"); if (!skillId) return formErr("Choose a skill.");
+      const skillId = v("skillId"); if (!skillId) return fieldErr(form, "skillId", "Choose a skill.");
       const country = v("country");
       if (!id && S.entries.some((x) => x.skillId === skillId && x.country === country && decisionOf(x) !== "Withdrawn") && !confirmTwo(form)) return formErr("Your country already has an entry in this skill. A second entry is allowed only if the skill is below its minimum or the OCM approves it. Select Add entry again to add it anyway.");
       const body = { skillId, country, competitors: v("competitors"), expert: v("expert"), notes: v("notes") };
@@ -720,8 +1048,8 @@
       return;
     }
     if (kind === "delegate") {
-      if (!v("name")) return formErr("Enter the full name.");
-      if (v("email") && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v("email"))) return formErr("Check the email address.");
+      if (!v("name")) return fieldErr(form, "name", "Enter the full name.");
+      if (v("email") && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v("email"))) return fieldErr(form, "email", "Check the email address: it should look like name@example.org.");
       const body = { country: v("country"), role: v("role"), name: v("name"), position: v("position"), email: v("email"), phone: v("phone"), notes: v("notes") };
       const res = await hold(api(id ? "PUT" : "POST", id ? `/api/delegates/${encodeURIComponent(id)}` : "/api/delegates", body, id ? "Saved" : `${roleName(v("role"))} added`));
       if (res) { closeModal(); render(); }
@@ -734,7 +1062,8 @@
         out.push({ id: v("rid-" + i), name: v("rname-" + i), max: Number(v("rmax-" + i)) });
       }
       for (const k of [0, 1]) { const name = v("new-" + k); if (name) out.push({ name, max: Number(v("newmax-" + k) || 0) }); }
-      await hold(api("PUT", "/api/settings/delegation", { roles: out, delegationReg: { open: v("dOpen"), close: v("dClose") } }, "Delegation settings saved"));
+      if (v("dOpen") && v("dClose") && v("dClose") < v("dOpen")) return fieldErr(form, "dClose", "Registration must close after it opens.");
+      if (await hold(api("PUT", "/api/settings/delegation", { roles: out, delegationReg: { open: v("dOpen"), close: v("dClose") } }, "Delegation settings saved"))) { S.dirty = null; render(true); }
       return;
     }
     if (kind === "host") {
@@ -743,10 +1072,10 @@
       return;
     }
     if (kind === "upload") {
-      const file = fd.get("file"); if (!file || !file.size) return formErr("Choose a file.");
+      const file = fd.get("file"); if (!file || !file.size) return fieldErr(form, "file", "Choose a file.");
       const ext = (file.name.split(".").pop() || "").toLowerCase(); const type = TYPE_BY_EXT[ext];
-      if (!type) return formErr("This file type isn't supported. Save it as PDF and upload again.");
-      if (file.size > 20 * 1024 * 1024) return formErr("The file is over 20 MB. Compress it or split it.");
+      if (!type) return fieldErr(form, "file", "This file type isn't supported. Save it as PDF and upload again.");
+      if (file.size > 20 * 1024 * 1024) return fieldErr(form, "file", "The file is over 20 MB. Compress it or split it.");
       const scope = form.dataset.scope;
       const qs = new URLSearchParams({ scope, target: id, kind: v("kind"), name: v("title") || file.name });
       btn.textContent = "Uploading…";
@@ -843,6 +1172,7 @@
     else card = mCardStandby(m, me, last);
     const step = isRound(open) && open.current ? `Registration · skill ${rPos(open, open.current)} of ${open.queue.length}` : open ? `Item ${open.no} of ${n}` : last ? `After item ${last.no} of ${n}` : `${n} agenda items`;
     const extras = [];
+    if (m.late && !open) extras.push(mLateCountry(m, me));
     if (set.showAgenda) extras.push(mDrawer("agenda", "Meeting agenda", m.agenda.length, `<ul class="mini">${m.agenda.map((a) => `<li class="${a.status === "open" ? "now" : ""}"><span class="no">${a.no}</span><span class="t">${esc(a.title)}</span>${mItemPill(a)}</li>`).join("")}</ul>`));
     const mine = m.agenda.filter((a) => a.myVote);
     if (mine.length) extras.push(mDrawer("mine", "My votes", mine.length, `<ul class="mini">${mine.map((a) => `<li><span class="no">${a.no}</span><span class="t">${esc(a.title)}${a.myVote.remarks ? `<small class="remark">“${esc(a.myVote.remarks)}”</small>` : ""}</span><span class="pill ${a.myVote.choice}">${M_ICON[a.myVote.choice]} ${esc(a.options[a.myVote.choice])}</span></li>`).join("")}</ul>`));
@@ -925,43 +1255,109 @@
     if (!m) { m = liveMeeting() || S.meetings.find((x) => x.status === "upcoming") || S.meetings[0] || null; M.id = m ? m.id : null; }
     return m;
   }
+  // the one next step of the meeting, for the Chair's "Next step" button
+  function mNext(m) {
+    const q = (x) => `data-id="${esc(x)}"`;
+    if (m.status === "upcoming") return { label: "Start meeting", attrs: `data-act="m-status" data-status="live"`, ic: "play", now: "The meeting has not started", hint: "Opens the meeting to the countries' screens." };
+    if (m.status === "closed") return { now: "The meeting is closed", hint: "Reopen it from the menu to make changes." };
+    if (!m.present && !m.attendanceOpen) return { label: "Open the roll call", attrs: `data-act="m-rollcall"`, ic: "check", now: "Roll call", hint: "Countries confirm their attendance from their screens." };
+    const open = m.agenda.find((a) => a.status === "open");
+    const nextOf = (it, from) => { const qq = it.queue || [], k = from ? qq.indexOf(from) : -1; return qq.slice(k + 1).find((id) => (it.rounds[id] || {}).status === "pending") || qq.find((id) => (it.rounds[id] || {}).status === "pending") || null; };
+    if (open && isRound(open)) {
+      const it = open, cur = it.current, nx = nextOf(it, cur), r = `data-round="${esc(it.id)}"`, tab = "round";
+      if (cur) { const s2 = rSum(it, cur); return { label: nx ? `Close and call next: ${rSkill(nx).name}` : `Close ${rSkill(cur).name} (last skill)`, attrs: `data-act="m-round-act" data-id="next" ${r}`, ic: "arrow", now: `Registration round · ${rSkill(cur).name}`, hint: `${s2.answered} of ${m.present} present countries have answered.`, tab }; }
+      if (nx) return { label: `Call ${rCalled(it) ? "next" : "first"} skill: ${rSkill(nx).name}`, attrs: `data-act="m-round-act" data-id="next" ${r}`, ic: "arrow", now: `Item ${it.no}: ${it.title}`, hint: `${rCalled(it)} of ${it.queue.length} skills called.`, tab };
+      if (!it.adoptionId) return { label: "Put the results to the members", attrs: `data-act="m-round-adopt" ${r}`, ic: "arrow", now: `Item ${it.no}: every skill called`, hint: "Review the summary, then ask the members to adopt it.", tab };
+    }
+    if (open && isOff(open)) {
+      const a = open, o = `data-off="${esc(a.id)}"`, tab = "officials", now = `Item ${a.no}: ${a.title}`;
+      if (!a.queue.length) return { now, hint: "There are no Official Skills yet.", tab };
+      if (!a.jcConfirmed) {
+        if (!(a.draws || []).length) return { label: "Draw the Jury Chairpersons", attrs: `data-act="m-off-draw" ${o}`, ic: "dice", now, hint: "Step 1 of 5. The system draws one Technical Delegate per skill, with equal shares.", tab };
+        if (a.queue.every((id) => a.posts[id].jc)) return { label: "Confirm the Jury Chairpersons", attrs: `data-act="m-off-act" data-id="confirm-jc" ${o}`, ic: "check", now, hint: "Step 2 of 5. Change any chair first if the meeting agrees.", tab };
+        return { now, hint: "Choose a Jury Chairperson for every skill, then confirm.", tab };
+      }
+      if (oAgreed(a) < a.queue.length) {
+        const cur = a.current && a.posts[a.current] && !a.posts[a.current].agreed ? a.current : null;
+        if (cur) { const p2 = a.posts[cur], part = (oInfo(a).participants[cur] || []).length;
+          return p2.ce && (p2.dce || part < 2) ? { label: `Agreed: ${rSkill(cur).name} · next skill`, attrs: `data-act="m-off-agree" ${q(cur)} ${o}`, ic: "check", now: `Officials · ${rSkill(cur).name}`, hint: "Step 3 of 5.", tab }
+            : { now: `Officials · ${rSkill(cur).name}`, hint: "Choose the Chief Expert and the Deputy, as agreed in the room.", tab }; }
+        const nx = a.queue.find((id) => !a.posts[id].agreed);
+        return { label: `Call ${rSkill(nx).name}`, attrs: `data-act="m-off-call" ${q(nx)} ${o}`, ic: "arrow", now, hint: `Step 3 of 5 · ${oAgreed(a)} of ${a.queue.length} skills agreed.`, tab };
+      }
+      if (!a.adoptionId) return { label: "Put the list to the members", attrs: `data-act="m-off-act" data-id="adopt" ${o}`, ic: "arrow", now, hint: "Step 4 of 5. The members adopt the list by vote.", tab };
+    }
+    if (open) {
+      const votable = open.choiceSet !== "none";
+      return { label: votable ? `Close voting on item ${open.no}` : `Mark item ${open.no} done`, attrs: `data-act="m-item-status" ${q(open.id)} data-status="closed"`, ic: "stop", now: `Item ${open.no}: ${open.title}`, hint: votable ? `${open.voted} of ${m.present} present countries have voted.` : "For information: no vote.", tab: "agenda" };
+    }
+    const und = m.agenda.find((a) => a.status === "closed" && a.choiceSet !== "none" && !a.decision);
+    if (und) return { label: `Record the decision on item ${und.no}`, attrs: `data-act="m-tab" data-id="agenda" data-scroll="${esc(und.id)}"`, ic: "edit", now: `Item ${und.no}: voting closed`, hint: "Choose the Committee's decision under the item.", tab: "agenda" };
+    for (const it of m.agenda.filter((x) => isRound(x) && x.confirmed)) {
+      const r = `data-round="${esc(it.id)}"`, late = it.late || [];
+      const req = late.filter((x) => x.status === "requested");
+      if (req.length) return { label: `Review ${req.length} late change request${req.length === 1 ? "" : "s"}`, attrs: `data-act="m-tab" data-id="round" ${r}`, ic: "arrow", now: "Late change requested", hint: req.map((x) => `${countryName(x.country)}: ${rSkill(x.skillId).name}`).join(" · "), tab: "round" };
+    }
+    for (const it of m.agenda.filter(isRound)) { const ad = it.adoptionId && m.agenda.find((x) => x.id === it.adoptionId);
+      if (ad && ad.status === "closed" && ad.decision === "approved" && !it.confirmed) return { label: "Create the Provisional entries", attrs: `data-act="m-round-confirm" data-round="${esc(it.id)}"`, ic: "check", now: `Item ${it.no}: adopted by the members`, hint: "Creates the entries and sets each skill to Official or TBD.", tab: "round" }; }
+    for (const a of m.agenda.filter(isOff)) { const ad = a.adoptionId && m.agenda.find((x) => x.id === a.adoptionId);
+      if (ad && ad.status === "closed" && ad.decision === "approved" && !a.recorded) return { label: "Record the appointments", attrs: `data-act="m-off-act" data-id="record" data-off="${esc(a.id)}"`, ic: "check", now: `Item ${a.no}: adopted by the members`, hint: "Step 5 of 5. Saves the officials on each skill.", tab: "officials" }; }
+    const pend = m.agenda.find((a) => a.status === "pending" && !(isRound(a) && (a.confirmed || a.adoptionId)) && !(isOff(a) && (a.recorded || a.adoptionId)));
+    if (pend) {
+      if (isRound(pend)) { const nx = nextOf(pend, null); if (nx) return { label: `Start item ${pend.no}: call ${rSkill(nx).name}`, attrs: `data-act="m-round-act" data-id="next" data-round="${esc(pend.id)}"`, ic: "play", now: "No item open", hint: `Next: ${pend.title}.`, tab: "round" }; }
+      return { label: pend.choiceSet === "none" || isRound(pend) || isOff(pend) ? `Start item ${pend.no}` : `Open voting on item ${pend.no}`, attrs: `data-act="m-item-status" ${q(pend.id)} data-status="open"`, ic: "play", now: "No item open", hint: `Next: ${pend.title}.`, tab: isOff(pend) ? "officials" : isRound(pend) ? "round" : "agenda" };
+    }
+    return { label: "Close meeting", attrs: `data-act="m-status" data-status="closed"`, ic: "stop", plain: true, now: "Every agenda item is done", hint: "Close the meeting when the Chair ends it." };
+  }
+  const PROJ_OPTS = [["auto", "The open item"], ["roll", "Roll call"], ["summary", "Registration summary"], ["officials", "Skill officials"]];
+  function mNowBar(m, readOnly) {
+    const n = mNext(m), pj = m.settings.projector || "auto";
+    const avail = PROJ_OPTS.filter(([k]) => k === "auto" || k === "roll" || (k === "summary" ? m.agenda.some(isRound) : m.agenda.some(isOff)));
+    return `<section class="nowbar" aria-label="Now and next step"><div class="nb-t"><span class="eyebrow">Now</span><b>${esc(n.now || "")}</b>${n.hint ? `<small>${esc(n.hint)}</small>` : ""}</div>
+      ${!readOnly && n.label ? `<button type="button" class="btn ${n.plain ? "" : "primary"} next lg" ${n.attrs} ${n.tab ? `data-goto="${n.tab}"` : ""} aria-keyshortcuts="N">${icon(n.ic || "arrow")} ${esc(n.label)}</button>` : ""}
+      ${readOnly ? "" : `<label class="pjsel"><span>${icon("screen")} Projector shows</span><select data-change="m-setting" data-id="projector" aria-label="What the projector shows">${avail.map(([k, l]) => `<option value="${k}" ${pj === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${iconBtn("keyboard", "Keyboard shortcuts (?)", 'data-act="m-keys"')}`}</section>`;
+  }
   function viewMeetingsCentral() {
     const m = mSelected();
-    const list = `<div class="filters">${S.meetings.map((x) => `<button class="chip" data-act="m-select" data-id="${esc(x.id)}" aria-pressed="${!!m && x.id === m.id}">${esc(x.title)}${x.status === "live" ? " ●" : ""}</button>`).join("")}
-      <button class="btn small primary" data-act="m-new">＋ New meeting</button></div>`;
-    const head = `<div class="pagehead"><div><h1>Meetings</h1><p>Organizing Committee meetings: roll call, voting on agenda items and decisions. Each member country votes once per item from its Country Secretariat accounts.</p></div></div>${list}`;
-    if (!m) return head + `<div class="empty">No meetings yet. Create one to start.</div>`;
+    const list = `<div class="filters">${S.meetings.map((x) => `<button class="chip" data-act="m-select" data-id="${esc(x.id)}" aria-pressed="${!!m && x.id === m.id}">${esc(x.title)}${x.status === "live" ? ` <span class="pill live">Live</span>` : ""}</button>`).join("")}
+      <button class="btn small" data-act="m-new">${icon("plus")} New meeting</button></div>`;
+    const head = `<div class="pagehead"><div><h1>Meetings</h1>${intro("Organizing Committee meetings: roll call, voting and decisions.", "Each member country votes once per item from its Country Secretariat accounts. Open one item at a time; the countries' screens follow the open item. The <b>Next step</b> button always shows what to do next.")}</div></div>${list}`;
+    if (!m) return head + emptyHint("No meetings yet.", "Create one with <b>New meeting</b>, then add the agenda.");
     const votable = m.agenda.filter((a) => a.choiceSet !== "none"), decided = votable.filter((a) => a.status === "closed").length;
-    const open = m.agenda.find((a) => a.status === "open");
     const anyVotes = m.agenda.some((a) => a.voted);
-    const ctl = [
-      m.status === "upcoming" ? `<button class="btn green" data-act="m-status" data-id="${esc(m.id)}" data-status="live">▶ Start meeting</button>` : "",
-      m.status === "live" ? `<button class="btn primary" data-act="m-status" data-id="${esc(m.id)}" data-status="closed">■ Close meeting</button>` : "",
-      m.status === "closed" ? `<button class="btn" data-act="m-status" data-id="${esc(m.id)}" data-status="live">Reopen</button>` : "",
-      `<button class="btn" data-act="m-edit" data-id="${esc(m.id)}">Edit details</button>`,
-      `<a class="btn" href="#projector">Projector view ↗</a>`,
-      `<a class="btn" href="/api/export/meeting-${esc(m.id)}.csv">⬇ CSV</a>`,
-      anyVotes ? "" : `<button class="btn danger" data-act="m-delete" data-id="${esc(m.id)}">Delete</button>`].join(" ");
+    const actions = menu("Meeting actions", [
+      m.status === "live" ? ["Close meeting", `data-act="m-status" data-status="closed"`, { icon: "stop" }] : "",
+      m.status === "closed" ? ["Reopen meeting", `data-act="m-status" data-status="live"`, { icon: "play" }] : "",
+      ["Edit details", `data-act="m-edit" data-id="${esc(m.id)}"`, { icon: "edit" }],
+      ["Projector view", "", { href: "#projector", icon: "screen" }],
+      ["Export CSV", "", { href: `/api/export/meeting-${esc(m.id)}.csv`, icon: "download" }],
+      anyVotes ? "" : ["Delete meeting", `data-act="m-delete" data-id="${esc(m.id)}"`, { icon: "trash", danger: true }]]);
     const ri = rItem(m), oi = oItem(m);
-    const tabs = [["attendance", "Attendance", `${m.present}/${m.total}`], ["agenda", "Agenda & voting", m.agenda.length], ["round", "Registration round", ri ? `${rCalled(ri)}/${ri.queue.length}` : ""], ["officials", "Skill officials", oi ? `${oAgreed(oi)}/${oi.queue.length}` : ""], ["country", "Country screen", ""], ["results", "Results", ""]];
+    const stats = statCards([[`${m.present}<small> / ${m.total}</small>`, "Present"], [`<em style="color:${m.quorumMet ? "var(--good)" : "var(--warn)"}">${m.quorumMet ? "Met" : "Not yet"}</em>`, `Quorum (${m.quorum}) ${tip("quorum")}`], [`${decided}<small> / ${votable.length}</small>`, "Items decided"]]);
+    const title = `<div class="panel mhead"><div class="panel-head"><div><h2 style="font-size:20px">${esc(m.title)} ${mStatusPill(m)}</h2>${mWhen(m) ? `<div class="muted">${mWhen(m)}</div>` : ""}</div>
+      <div class="factions">${S.narrow ? "" : `<a class="btn" href="#projector">${icon("screen")} Projector</a>`}${actions}</div></div></div>`;
+    if (S.narrow && !M.full) {
+      const open = m.agenda.find((a) => a.status === "open");
+      return `${head}${title}${stats}${mNowBar(m, true)}
+        <div class="note"><b>The Chair's console is made for a laptop or tablet.</b> On a phone it is read-only. <button type="button" class="btn small" data-act="m-full">Use the full console anyway</button></div>
+        <div class="panel"><h2>Agenda</h2><ol class="ro-agenda">${m.agenda.map((a) => `<li class="${a === open ? "now" : ""}"><span class="num-badge">${a.no}</span><span><b>${esc(a.title)}</b> ${mItemPill(a)}${a.decision ? ` ${mDecisionPill(a.decision)}` : ""}</span></li>`).join("") || "<li class='muted'>No agenda items yet.</li>"}</ol></div>
+        <div class="panel"><h2>Attendance</h2><div class="ro-att">${COUNTRIES.map(([c, n]) => `<span class="${(m.attendance[c] || {}).present ? "on" : ""}">${flagImg(c, "sm")} ${esc(n)}</span>`).join("")}</div></div>`;
+    }
+    const tabs = [["attendance", "Attendance", `${m.present}/${m.total}`], ["agenda", "Agenda & voting", m.agenda.length], ["round", "Registration round", ri ? (() => { const n = m.agenda.filter(isRound).reduce((t, x) => t + (x.late || []).filter((y) => y.status === "requested").length, 0); return n ? `${n} request${n === 1 ? "" : "s"}` : `${rCalled(ri)}/${ri.queue.length}`; })() : ""], ["officials", "Skill officials", oi ? `${oAgreed(oi)}/${oi.queue.length}` : ""], ["country", "Country screen", ""], ["results", "Results", ""]];
     const body = { attendance: mAttendance, agenda: mAgenda, round: mRound, officials: mOfficials, country: mCountryScreen, results: mResults }[M.tab] || mAttendance;
-    return `${head}
-      <div class="panel"><div class="panel-head"><div><h2 style="font-size:20px">${esc(m.title)} ${mStatusPill(m)}</h2>${mWhen(m) ? `<div class="muted">${mWhen(m)}</div>` : ""}</div><div class="factions">${ctl}</div></div></div>
-      <div class="stats">
-        <div class="stat"><b class="num">${m.present}<small class="muted" style="font-size:14px"> / ${m.total}</small></b><span>Present</span></div>
-        <div class="stat"><b style="color:${m.quorumMet ? "var(--good)" : "var(--warn)"}">${m.quorumMet ? "Met" : "Not yet"}</b><span>Quorum (${m.quorum})</span></div>
-        <div class="stat"><b class="num">${decided}<small class="muted" style="font-size:14px"> / ${votable.length}</small></b><span>Items decided</span></div>
-        <div class="stat"><b style="font-size:16px;line-height:1.35;margin-top:6px">${isRound(open) && open.current ? `Registration: ${esc(rSkill(open.current).name)}` : open ? `Item ${open.no}: ${esc(open.title)}` : `<span class="muted">No item open</span>`}</b><span>Now</span></div></div>
-      <nav class="subtabs">${tabs.map(([k, l, c]) => `<button data-act="m-tab" data-id="${k}" aria-current="${M.tab === k}">${l}${c !== "" ? ` <span class="pill" style="margin-left:4px">${c}</span>` : ""}</button>`).join("")}</nav>
-      ${m.status !== "live" && M.tab !== "results" ? `<div class="note warn">${m.status === "upcoming" ? "This meeting has not started. Prepare the agenda, then press <b>Start meeting</b> to open it to countries." : "This meeting is closed. Reopen it to make changes to attendance or voting."}</div>` : ""}
-      ${body(m)}`;
+    return `${head}${title}${stats}
+      ${mNowBar(m, false)}
+      <nav class="subtabs" aria-label="Console sections">${tabs.map(([k, l, c], i) => `<button data-act="m-tab" data-id="${k}" aria-current="${M.tab === k}" title="Shortcut: ${i + 1}">${l}${c !== "" ? ` <span class="pill" style="margin-left:4px">${c}</span>` : ""}</button>`).join("")}</nav>
+      ${m.status !== "live" && M.tab !== "results" ? `<div class="note warn">${m.status === "upcoming" ? "This meeting has not started. Prepare the agenda, then press <b>Start meeting</b> to open it to countries." : "This meeting is closed. Reopen it from the ⋯ menu to change attendance or voting."}</div>` : ""}
+      <div class="console">${body(m)}</div>`;
   }
   function mAttendance(m) {
     const cards = COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
       return `<div class="ccard ${at.present ? "present" : ""}">${flagImg(c, "lg")}<div style="flex:1;min-width:0"><b>${esc(n)}</b>
         <div style="font-size:13px;margin-top:2px"><span class="dot ${at.present ? "on" : ""}"></span> ${at.present ? `Present · ${mTime(at.at)}` : "Not checked in"}</div>
         ${at.delegate ? `<div style="font-size:13px;margin-top:4px"><b>${esc(at.delegate)}</b>${at.position ? `<span class="muted"> · ${esc(at.position)}</span>` : ""}</div>${at.markedBy === "central" ? `<div class="muted" style="font-size:12px">marked by Central</div>` : ""}` : ""}
-        <div class="filters" style="margin-top:10px;gap:6px">${at.present ? `<button class="btn small" data-act="m-mark" data-id="${c}" data-present="0">Mark absent</button>` : `<button class="btn small green" data-act="m-mark" data-id="${c}" data-present="1">Mark present</button>`}
+        <div class="filters" style="margin-top:10px;gap:6px">${at.present ? `<button class="btn small" data-act="m-mark" data-id="${c}" data-present="0">Mark absent</button>` : `<button class="btn small" data-act="m-mark" data-id="${c}" data-present="1">Mark present</button>`}
         <button class="btn small" data-act="m-delegate" data-id="${c}">Representative &amp; flag</button></div></div></div>`; }).join("");
     return `<div class="panel"><div class="filters">
       <label class="switch"><input type="checkbox" data-change="m-attendance" ${m.attendanceOpen ? "checked" : ""} ${m.status !== "live" ? "disabled" : ""}><i></i>${m.attendanceOpen ? "Roll call open: countries can check in" : "Roll call closed"}</label>
@@ -977,32 +1373,32 @@
         return `<div class="panel ${a.status === "open" ? "is-open" : ""}" style="gap:0"><div class="aitem"><div class="num-badge">${a.no}</div>
           <div style="min-width:0"><div class="filters"><h3>${esc(a.title)}</h3>${mItemPill(a)}</div>${a.description ? `<div class="muted" style="font-size:14px;margin-top:3px">${esc(a.description)}</div>` : ""}
             <div class="muted" style="font-size:12px;margin-top:4px">${a.queue.length} skills by sector · ${rCalled(a)} called · ${ent} entr${ent === 1 ? "y" : "ies"} so far${a.current ? ` · now: ${esc(rSkill(a.current).name)}` : ""}</div></div>
-          <div class="ctl"><button class="btn small ${a.status === "open" ? "primary" : "green"}" data-act="m-round-pick" data-id="${esc(a.id)}">Open console</button>
-            ${a.status === "open" && !a.confirmed ? `<button class="btn small" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">■ Pause round</button>` : ""}
-            <button class="icon-btn" title="Move up" data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}>↑</button>
-            <button class="icon-btn" title="Move down" data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}>↓</button>
-            <button class="icon-btn" title="Edit" data-act="m-item-edit" data-id="${esc(a.id)}">✎</button>
-            ${answered || a.confirmed ? "" : `<button class="icon-btn" title="Delete" data-act="m-item-delete" data-id="${esc(a.id)}">🗑</button>`}</div></div></div>`;
+          <div class="ctl"><button class="btn small ${a.status === "open" ? "primary" : ""}" data-act="m-round-pick" data-id="${esc(a.id)}">Open console</button>
+            ${a.status === "open" && !a.confirmed ? `<button class="btn small" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} Pause round</button>` : ""}
+            ${iconBtn("up", "Move up", `data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}`)}
+            ${iconBtn("down", "Move down", `data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}`)}
+            ${iconBtn("edit", "Edit item", `data-act="m-item-edit" data-id="${esc(a.id)}"`)}
+            ${answered || a.confirmed ? "" : iconBtn("trash", "Delete item", `data-act="m-item-delete" data-id="${esc(a.id)}"`)}</div></div></div>`;
       }
       if (isOff(a)) {
         return `<div class="panel ${a.status === "open" ? "is-open" : ""}" style="gap:0"><div class="aitem"><div class="num-badge">${a.no}</div>
           <div style="min-width:0"><div class="filters"><h3>${esc(a.title)}</h3>${mItemPill(a)}</div>${a.description ? `<div class="muted" style="font-size:14px;margin-top:3px">${esc(a.description)}</div>` : ""}
             <div class="muted" style="font-size:12px;margin-top:4px">${a.queue.length} Official Skills · Jury Chairpersons ${a.jcConfirmed ? "confirmed" : a.draws.length ? "drawn" : "not drawn yet"} · ${oAgreed(a)} of ${a.queue.length} agreed${a.recorded ? " · adopted and recorded" : a.adoptionId ? " · with the members for adoption" : ""}</div></div>
-          <div class="ctl"><button class="btn small ${a.status === "open" ? "primary" : "green"}" data-act="m-off-pick" data-id="${esc(a.id)}">Open console</button>
-            <button class="icon-btn" title="Move up" data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}>↑</button>
-            <button class="icon-btn" title="Move down" data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}>↓</button>
-            <button class="icon-btn" title="Edit" data-act="m-item-edit" data-id="${esc(a.id)}">✎</button>
-            ${a.draws.length || a.recorded ? "" : `<button class="icon-btn" title="Delete" data-act="m-item-delete" data-id="${esc(a.id)}">🗑</button>`}</div></div></div>`;
+          <div class="ctl"><button class="btn small ${a.status === "open" ? "primary" : ""}" data-act="m-off-pick" data-id="${esc(a.id)}">Open console</button>
+            ${iconBtn("up", "Move up", `data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}`)}
+            ${iconBtn("down", "Move down", `data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}`)}
+            ${iconBtn("edit", "Edit item", `data-act="m-item-edit" data-id="${esc(a.id)}"`)}
+            ${a.draws.length || a.recorded ? "" : iconBtn("trash", "Delete item", `data-act="m-item-delete" data-id="${esc(a.id)}"`)}</div></div></div>`;
       }
       const votable = a.choiceSet !== "none", live = m.status === "live";
       let ctl = "";
-      if (a.status === "pending" && live) ctl = `<button class="btn small green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open">${votable ? "▶ Open voting" : "▶ Start item"}</button>`;
-      if (a.status === "open") ctl = `<button class="btn small primary" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">■ ${votable ? "Close voting" : "Mark done"}</button>`;
+      if (a.status === "pending" && live) ctl = `<button class="btn small green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open">${votable ? `${icon("play")} Open voting` : `${icon("play")} Start item`}</button>`;
+      if (a.status === "open") ctl = `<button class="btn small primary" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} ${votable ? "Close voting" : "Mark done"}</button>`;
       if (a.status === "closed" && live) ctl = `<button class="btn small" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open">Reopen</button>`;
-      ctl += ` <button class="icon-btn" title="Move up" data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}>↑</button>
-        <button class="icon-btn" title="Move down" data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}>↓</button>
-        <button class="icon-btn" title="Edit" data-act="m-item-edit" data-id="${esc(a.id)}">✎</button>
-        ${a.voted ? "" : `<button class="icon-btn" title="Delete" data-act="m-item-delete" data-id="${esc(a.id)}">🗑</button>`}
+      ctl += ` ${iconBtn("up", "Move up", `data-act="m-move" data-id="${esc(a.id)}" data-dir="up" ${i === 0 ? "disabled" : ""}`)}
+        ${iconBtn("down", "Move down", `data-act="m-move" data-id="${esc(a.id)}" data-dir="down" ${i === m.agenda.length - 1 ? "disabled" : ""}`)}
+        ${iconBtn("edit", "Edit item", `data-act="m-item-edit" data-id="${esc(a.id)}"`)}
+        ${a.voted ? "" : iconBtn("trash", "Delete item", `data-act="m-item-delete" data-id="${esc(a.id)}"`)}
         ${a.status !== "pending" && !a.voted ? `<button class="btn small" data-act="m-item-status" data-id="${esc(a.id)}" data-status="pending">Reset</button>` : ""}`;
       let detail = "";
       if (votable && a.status !== "pending") {
@@ -1019,7 +1415,7 @@
         <div class="ctl">${ctl}</div></div>${detail}</div>`;
     }).join("");
     return `<div class="filters"><p class="muted" style="margin:0;flex:1;min-width:240px;font-size:14px">Open one item at a time; opening an item closes any other open item. Countries can change their vote until you close it (unless switched off under Country screen).</p>
-      <button class="btn" data-act="m-round-new">＋ Add registration round</button><button class="btn" data-act="m-off-new">＋ Add skill officials</button><button class="btn primary" data-act="m-item-new">＋ Add agenda item</button></div>${items || `<div class="empty">No agenda items yet.</div>`}`;
+      <button class="btn" data-act="m-round-new">${icon("plus")} Add registration round</button><button class="btn" data-act="m-off-new">${icon("plus")} Add skill officials</button><button class="btn primary" data-act="m-item-new">${icon("plus")} Add agenda item</button></div>${items || `<div class="empty">No agenda items yet.</div>`}`;
   }
   function mResults(m) {
     const rows = m.agenda.filter((a) => a.choiceSet !== "none").map((a) => { const t = a.tally, sum = t.yes + t.abstain + t.no, on = M.open.has("r-" + a.id);
@@ -1028,7 +1424,7 @@
         <td><div class="stackbar"><i class="y" style="width:${mPct(t.yes, sum)}%"></i><i class="a" style="width:${mPct(t.abstain, sum)}%"></i><i class="n" style="width:${mPct(t.no, sum)}%"></i></div></td>
         <td><button class="btn small" data-act="m-toggle" data-id="r-${esc(a.id)}">${on ? "Hide" : "Details"}</button></td></tr>
         ${on ? `<tr><td></td><td colspan="7">${mVotesTable(m, a)}</td></tr>` : ""}`; }).join("");
-    return `<div class="panel"><div class="panel-head"><h2>Voting results</h2><div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">⬇ Export CSV</a><button class="btn small" data-act="m-print">Print</button></div></div>
+    return `<div class="panel"><div class="panel-head"><h2>Voting results</h2><div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a><button class="btn small" data-act="m-print">Print</button></div></div>
       ${rows ? `<div class="tablebox"><table><thead><tr><th>#</th><th>Agenda item</th><th>Status</th><th>For</th><th>Abst.</th><th>Against</th><th style="min-width:130px">Split</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No items to vote on yet.</div>`}</div>`;
   }
   function mCountryScreen(m) {
@@ -1157,7 +1553,7 @@
   function mRound(m) {
     const it = rItem(m);
     if (!it) return `<div class="panel"><h2>Provisional registration round</h2><p class="muted" style="margin:0">The Chair calls each skill, sector by sector and A to Z, and every present country answers whether it joins and with how many competitors (up to 2 in an individual skill, 1 team in a team skill). When you confirm the round, the answers become Provisional entries.</p>
-      <div class="factions"><button class="btn primary" data-act="m-round-new">＋ Add a registration round to the agenda</button></div></div>`;
+      <div class="factions"><button class="btn primary" data-act="m-round-new">${icon("plus")} Add a registration round to the agenda</button></div></div>`;
     const adoption = it.adoptionId ? m.agenda.find((x) => x.id === it.adoptionId) : null;
     const live = m.status === "live", locked = !!it.confirmed || !!adoption, cur = it.current, anyAns = (it.queue || []).some((id) => rSum(it, id).answered);
     const others = m.agenda.filter(isRound);
@@ -1171,7 +1567,7 @@
       const tiles = COUNTRIES.map(([c, n]) => { const x = (r.answers || {})[c], at = m.attendance[c] || {};
         const cls = x ? (x.join ? "join" : "nj") : at.present ? "wait" : "abs";
         return `<div class="r ${cls}" title="${x ? `Answered ${mTime(x.at)}${x.byCentral ? " · recorded by Central" : ""}` : ""}">${flagImg(c, "sm")}<div class="w"><b>${esc(n)}</b>${x ? `<span class="v">${esc(rAns(sk, x))}${x.byCentral ? ` <small>· by Central</small>` : ""}</span>` : `<small>${at.present ? "Waiting…" : "Absent"}</small>`}</div>
-          ${at.present && !locked ? `<button class="icon-btn" title="Record the answer for ${esc(n)}" data-act="m-round-record" data-id="${c}">✎</button>` : ""}</div>`; }).join("");
+          ${at.present && !locked ? `${iconBtn("edit", `Record the answer for ${n}`, `data-act="m-round-record" data-id="${c}"`)}` : ""}</div>`; }).join("");
       main = `<section class="panel is-open"><div class="sector-tag">${esc(sk.sector || "No sector")}</div>
         <div class="filters" style="align-items:center"><span class="num-badge">${rPos(it, cur)}</span><h2 style="font-size:26px;margin:0">${esc(sk.name)}</h2><span class="pill live">Answering open</span></div>
         <div class="facts3">${rFacts(sk).map((f) => `<span class="pill">${esc(f)}</span>`).join("")}</div>
@@ -1183,15 +1579,15 @@
         <div class="muted" style="font-size:13px">General rule: ${esc(ruleText(ruleNow()))} · Against min / max: <span class="pill ${d.cls}">${esc(d.label)}</span></div>
         ${rCap(sk, s.entries)}
         <div class="resp">${tiles}</div>
-        <div class="factions"><button class="btn" data-act="m-round-act" data-id="close">■ Close this skill</button>
-          <button class="btn primary" data-act="m-round-act" data-id="next">${nextId ? `Close and call next: ${esc(rSkill(nextId).name)} ▶` : "Close: last skill"}</button></div></section>`;
+        <div class="factions"><button class="btn" data-act="m-round-act" data-id="close">${icon("stop")} Close this skill</button>
+          <button class="btn primary" data-act="m-round-act" data-id="next">${nextId ? `Close and call next: ${esc(rSkill(nextId).name)}` : "Close: last skill"}</button></div></section>`;
     } else if (adoption && !it.confirmed) {
       const ok = adoption.status === "closed" && adoption.decision === "approved";
       main = `<section class="panel"><h2>With the members for adoption</h2>
         <p class="muted" style="margin:0">Every skill has been called. Item ${adoption.no}, <b>${esc(adoption.title)}</b>, asks the members to adopt the summary below. Answers can no longer change${adoption.voted ? "" : "; delete that item to reopen the round"}.</p>
         <div class="filters">${mItemPill(adoption)}${adoption.voted ? `<span class="muted">${adoption.voted} of ${m.present} voted · ${M_ORDER.map((k) => `${esc(adoption.options[k])} ${adoption.tally[k]}`).join(" · ")}</span>` : ""}</div>
-        <div class="factions">${adoption.status === "pending" ? `<button class="btn green" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="open" ${live ? "" : "disabled"}>▶ Open voting on adoption</button>` : ""}
-          ${adoption.status === "open" ? `<button class="btn primary" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="closed">■ Close voting</button>` : ""}
+        <div class="factions">${adoption.status === "pending" ? `<button class="btn green" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Open voting on adoption</button>` : ""}
+          ${adoption.status === "open" ? `<button class="btn primary" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="closed">${icon("stop")} Close voting</button>` : ""}
           ${adoption.status === "closed" ? `<label class="fl" style="min-width:240px">Decision of the Committee<select data-change="m-decision" data-id="${esc(adoption.id)}"><option value="">— Record the decision —</option>${Object.entries(M_DECISION).map(([k, l]) => `<option value="${k}" ${adoption.decision === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}</div>
         ${ok ? `<div class="note">Adopted by the members. Press <b>Create entries</b> under the summary to create all Provisional entries.</div>` : ""}</section>`;
     } else if (locked) {
@@ -1206,8 +1602,9 @@
         <p class="muted" style="margin:0">${nextId ? `Next skill: <b>${esc(rSkill(nextId).name)}</b> (${esc(rSkill(nextId).sector || "No sector")}). Countries answer on their own screens; you can also record an answer for a present country.` : "Every skill has been called. Review the summary below by skill or by country, then put it to the members for final approval and adoption. The entries are created once they adopt it."}</p>
         ${!live ? `<div class="note warn">Start the meeting to call skills.</div>` : ""}
         <div class="factions">${!anyAns ? `<button class="btn" data-act="m-round-act" data-id="refresh" title="Use after changing skills or sectors">Rebuild the list of skills</button>` : ""}
-          ${nextId ? `<button class="btn green" data-act="m-round-act" data-id="next" ${live ? "" : "disabled"}>▶ Call ${done ? "next" : "first"} skill: ${esc(rSkill(nextId).name)}</button>` : anyAns ? `<button class="btn primary" data-act="m-round-adopt">Put the results to the members for adoption</button>` : ""}</div></section>`;
+          ${nextId ? `<button class="btn green" data-act="m-round-act" data-id="next" ${live ? "" : "disabled"}>${icon("play")} Call ${done ? "next" : "first"} skill: ${esc(rSkill(nextId).name)}</button>` : anyAns ? `<button class="btn primary" data-act="m-round-adopt">Put the results to the members for adoption</button>` : ""}</div></section>`;
     }
+    if (it.confirmed) main += mLatePanel(m, it);
     return `${others.length > 1 ? `<div class="filters">${others.map((a) => `<button class="chip" data-act="m-round-pick" data-id="${esc(a.id)}" aria-pressed="${a.id === it.id}">Item ${a.no}: ${esc(a.title)}</button>`).join("")}</div>` : ""}
       <div class="rr"><div class="queue">${queue || `<div class="empty">No skills in this round.</div>`}</div><div style="display:grid;gap:18px">${main}</div></div>
       ${mRoundMatrix(m, it)}`;
@@ -1233,7 +1630,7 @@
       <li class="${it.confirmed ? "done" : adopted ? "now" : ""}">Create entries <small>and set Official / TBD</small></li></ol>`;
     const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}</span>`;
     const top = `<div class="panel"><div class="panel-head"><div><h2>Summary</h2>${legend}</div>
-      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">⬇ Export CSV</a>${action}</div></div>${steps}${rGroupChips(group, true)}`;
+      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a>${action}</div></div>${steps}${rGroupChips(group, true)}`;
     if (group !== "table") return `${top}${rSummary(rResults(it), group)}</div>`;
     return `${top}<div class="rulebar"><b>General rule:</b> an Official Skill has ${esc(ruleText(it.rule || ruleNow()))}. Skills below it are <b>TBD</b>.${it.rule ? " (Rule as put to the members.)" : ""}</div>
       <div class="tablebox"><table class="mx"><thead><tr><th>Skill</th>${COUNTRIES.map(([c, n]) => `<th title="${esc(n)}">${c}</th>`).join("")}<th>Competitors</th><th>General rule</th><th>Demand</th></tr></thead><tbody>${rows}</tbody>
@@ -1285,6 +1682,60 @@
       ${mine.length ? `<ul class="mini" style="text-align:left">${mine.map(([id, x]) => { const sk = rSkill(id); return `<li><span class="t">${esc(sk.name)}<small>${esc(sk.host)} · ${esc(sk.sector || "")}</small></span><span class="pill good">${esc(rAns(sk, x))}</span></li>`; }).join("")}</ul>` : `<div class="note">Your country did not join any skill in this round.</div>`}</section>`;
   }
 
+  /* ---------- late changes after a confirmed round ---------- */
+  const LATE_STATUS = { requested: ["Waiting for the Chair", "warn"], applied: ["Agreed and applied", "good"], declined: ["Declined", ""] };
+  const latePill = (s) => `<span class="pill ${(LATE_STATUS[s] || ["", ""])[1]}">${esc((LATE_STATUS[s] || [s])[0])}</span>`;
+  const lateAppliedText = (r, sk) => `Applied: ${r.created} entr${r.created === 1 ? "y" : "ies"} created, ${r.withdrawn} withdrawn${r.status ? ` · ${sk ? sk.name : "the skill"} is now ${r.status === "Official" ? "an Official Skill" : r.status}` : ""}`;
+  const lateFromTo = (sk, x) => `${esc(rAns(sk, x.before) || "No answer")} → <b>${esc(rAns(sk, x))}</b>`;
+  function lateEffectHtml(e) {
+    if (!e) return "";
+    const b = e.before, a = e.after;
+    return `<span class="num">${b.counted} → ${a.counted} counted · ${b.countries} → ${a.countries} countr${a.countries === 1 ? "y" : "ies"}</span>
+      ${b.class !== a.class ? ` <span class="pill ${a.class === "Official" ? "good" : "warn"}">Becomes ${a.class === "Official" ? "Official Skill" : "TBD"}</span>` : ` <span class="pill">Stays ${esc(a.class)}</span>`}
+      ${e.officials ? ` <span class="pill warn" title="Agree a new ${esc(e.officials)} in a skill officials item">Is the ${esc(e.officials)}</span>` : ""}`;
+  }
+  function lateTable(list, ctl, withStatus) {
+    return `<div class="tablebox"><table class="rt"><thead><tr><th>Country</th><th>Skill</th><th>Change</th><th>Effect on the skill ${tip("rule")}</th>${withStatus ? "<th>Status</th>" : ""}<th></th></tr></thead><tbody>
+      ${list.map((x) => { const sk = rSkill(x.skillId); return `<tr><td><span class="fx">${flagImg(x.country, "sm")} <b>${esc(countryName(x.country))}</b></span></td>
+        <td><b>${esc(sk.name)}</b><span class="sub">${esc(sk.host)} · ${rTeam(sk) ? "Team" : "Individual"}</span></td>
+        <td>${lateFromTo(sk, x)}${x.reason ? `<span class="sub">“${esc(x.reason)}”</span>` : ""}${x.byCentral ? `<span class="sub">Recorded by Central</span>` : ""}</td>
+        <td>${lateEffectHtml(x.effect)}</td>${withStatus ? `<td>${latePill(x.status)}</td>` : ""}<td style="white-space:nowrap">${ctl ? ctl(x) : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+  }
+  function mLatePanel(m, it) {
+    const late = it.late || [], live = m.status === "live", r = `data-round="${esc(it.id)}"`;
+    const req = late.filter((x) => x.status === "requested"), done = late.filter((x) => x.status !== "requested").sort((p, q) => (q.decidedAt || q.at) - (p.decidedAt || p.at));
+    const act = (x, a, label, cls = "") => `<button class="btn small ${cls}" data-act="m-late-act" data-id="${esc(x.id)}" data-action="${a}" ${r}>${label}</button>`;
+    return `<div class="panel" id="late-panel"><div class="panel-head"><div><h2>Late changes ${req.length ? `<span class="pill warn">${req.length} new</span>` : ""}</h2>
+        <div class="muted" style="font-size:14px;max-width:72ch">After the round is confirmed, a present country can ask to join a skill, change its number of competitors, or withdraw. The Chair agrees or declines each request. Agreeing applies it at once: the country's Provisional entries are created or withdrawn, and the skill becomes Official or TBD under the rule adopted with the round. There is no members' vote.</div></div>
+        <div class="factions"><button class="btn" data-act="m-late-new" ${r} ${live ? "" : "disabled"} title="${live ? "" : "The meeting must be in session"}">${icon("plus")} Record a change for a country</button></div></div>
+      ${req.length ? `<h3>Requests to review</h3>${lateTable(req, (x) => `${act(x, "decline", "Decline")} ${act(x, "agree", `${icon("check")} Agree and apply`, "primary")}`, false)}` : emptyHint("No late changes waiting.", "Requests from countries appear here as they arrive.")}
+      ${done.length ? `<details class="how"><summary>Decided (${done.length})</summary><div>${lateTable(done, (x) => (x.status === "declined" ? act(x, "reopen", "Reopen") : ""), true)}</div></details>` : ""}</div>`;
+  }
+  function mLateForm(m, central) {
+    const L = central ? null : m.late, it = central ? rItem(m) : null;
+    const queue = central ? it.queue : L.queue, cur = (id) => (central ? null : L.mine[id]);
+    const present = central ? COUNTRIES.filter(([c]) => (m.attendance[c] || {}).present) : [];
+    formSheet(central ? "Record a late change" : "Ask for a late change", `${m.title} · item ${central ? it.no : L.no}`, `<form class="f" data-form="m-late" data-id="${esc(m.id)}" data-item="${esc(central ? it.id : L.item)}">
+      <p class="muted" style="margin:0">${central ? "Record a change a country asked for in the room. It counts as agreed by the Chair and applies at once: the country's entries are created or withdrawn, and the skill's status is updated." : "The Chair reviews your request in the meeting. If the Chair agrees, it applies at once: your entries are created or withdrawn to match."}</p>
+      ${central ? `<label class="fl">Country<select name="country" required><option value="">Choose a present country…</option>${present.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("")}</select></label>` : ""}
+      <label class="fl">Skill<select name="skillId" required data-change="m-late-skill"><option value="">Choose a skill…</option>${rGroups({ queue }).map((g) => `<optgroup label="${esc(g.sector)}">${g.ids.map((id) => { const sk = rSkill(id), x = central ? null : cur(id); return `<option value="${esc(id)}" data-team="${rTeam(sk) ? 1 : 0}">${esc(sk.name)} (${esc(sk.host)})${central ? "" : ` · now: ${esc(rAns(sk, x) || "no answer")}`}</option>`; }).join("")}</optgroup>`).join("")}</select></label>
+      <fieldset class="fl" style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:13px;margin-bottom:6px">${central ? "The country's answer" : "Our answer"}</legend>
+        <div class="late-ch">${[["0", "Not joining", "Withdraw from the skill"], ["1", "Join with 1", "1 competitor, or 1 team"], ["2", "Join with 2", "2 competitors (individual skills only)"]].map(([v, l, h]) => `<label class="radio"><input type="radio" name="answer" value="${v}" required><span><b>${l}</b><small>${h}</small></span></label>`).join("")}</div></fieldset>
+      <label class="fl">Reason <small>optional, shown to the Chair</small><textarea name="reason" maxlength="300" placeholder="e.g. Our competitor was confirmed after the round"></textarea></label>
+      <p class="err" id="form-err" hidden></p>
+      <div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">${central ? "Record and apply" : "Send to the Chair"}</button></div></form>`);
+  }
+  function mLateCountry(m, me) {
+    const L = m.late; if (!L) return "";
+    const can = m.status === "live" && me.present, list = L.changes || [];
+    const rows = list.map((x) => { const sk = rSkill(x.skillId); return `<li><span class="t">${esc(sk.name)}<small>${lateFromTo(sk, x)}</small></span>${latePill(x.status)}${x.status === "requested" ? `<button class="btn small" data-act="m-late-cancel" data-id="${esc(x.id)}">Withdraw request</button>` : ""}</li>`; }).join("");
+    if (!can && !list.length) return "";
+    return `<section class="drawer late-box"><div class="drawer-h" style="cursor:default"><span>Late changes to the registration</span></div>
+      <div style="padding:4px 16px 14px;display:grid;gap:10px"><p class="muted" style="margin:0;font-size:14px">The registration round is confirmed. If your country needs to join a skill, change its number of competitors, or withdraw, ask the Chair here.</p>
+        ${rows ? `<ul class="mini">${rows}</ul>` : ""}
+        ${can ? `<button class="btn" data-act="m-late-ask">${icon("plus")} Ask for a late change</button>` : ""}</div></section>`;
+  }
+
   /* ---------- skill officials: Jury Chairperson (draw), Chief Expert and Deputy (agreed) ---------- */
   const isOff = (a) => !!a && a.kind === "officials";
   const oItem = (m) => { const list = m.agenda.filter(isOff); return list.find((a) => a.id === M.offId) || list.find((a) => a.status === "open") || list.find((a) => !a.recorded) || list[0] || null; };
@@ -1322,8 +1773,8 @@
     const ok = adoption.status === "closed" && adoption.decision === "approved";
     return `<div class="note"><b>With the members for adoption.</b> Item ${adoption.no}, <b>${esc(adoption.title)}</b>, asks the members to adopt this list. It can no longer change${adoption.voted ? "" : "; delete that item to make changes"}.</div>
       <div class="filters">${mItemPill(adoption)}${adoption.voted ? `<span class="muted">${adoption.voted} of ${m.present} voted · ${M_ORDER.map((k) => `${esc(adoption.options[k])} ${adoption.tally[k]}`).join(" · ")}</span>` : ""}</div>
-      <div class="factions">${adoption.status === "pending" ? `<button class="btn green" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="open" ${live ? "" : "disabled"}>▶ Open voting on adoption</button>` : ""}
-        ${adoption.status === "open" ? `<button class="btn primary" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="closed">■ Close voting</button>` : ""}
+      <div class="factions">${adoption.status === "pending" ? `<button class="btn green" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Open voting on adoption</button>` : ""}
+        ${adoption.status === "open" ? `<button class="btn primary" data-act="m-item-status" data-id="${esc(adoption.id)}" data-status="closed">${icon("stop")} Close voting</button>` : ""}
         ${adoption.status === "closed" ? `<label class="fl" style="min-width:240px">Decision of the Committee<select data-change="m-decision" data-id="${esc(adoption.id)}"><option value="">— Record the decision —</option>${Object.entries(M_DECISION).map(([k, l]) => `<option value="${k}" ${adoption.decision === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
         <button class="btn primary" data-act="m-off-act" data-id="record" ${ok ? "" : "disabled"} title="${ok ? "" : "Available once the members adopt the list (decision Approved)"}">Record the appointments</button></div>`;
   }
@@ -1331,12 +1782,12 @@
     const a = oItem(m), others = m.agenda.filter(isOff);
     const chips = others.length > 1 ? `<div class="filters">${others.map((x) => `<button class="chip" data-act="m-off-pick" data-id="${esc(x.id)}" aria-pressed="${!!a && x.id === a.id}">Item ${x.no}: ${esc(x.title)}${x.recorded ? " ✓" : ""}</button>`).join("")}</div>` : "";
     if (!a) return `<div class="panel"><h2>Skill officials</h2><p class="muted" style="margin:0">For each Official Skill the meeting assigns, by consensus, a <b>Jury Chairperson</b> (one of the countries' Technical Delegates, drawn by the system so every country chairs the same number of juries), a <b>Chief Expert</b> and a <b>Deputy Chief Expert</b> (chosen together from the countries taking part in the skill).</p>
-      <div class="factions"><button class="btn primary" data-act="m-off-new">＋ Add skill officials to the agenda</button></div></div>`;
+      <div class="factions"><button class="btn primary" data-act="m-off-new">${icon("plus")} Add skill officials to the agenda</button></div></div>`;
     const inf = oInfo(a), live = m.status === "live", open = a.status === "open", adoption = a.adoptionId ? m.agenda.find((x) => x.id === a.adoptionId) : null, locked = !!a.recorded || !!adoption, sh = oShares(a);
     const missing = COUNTRIES.filter(([c]) => !inf.eligible.includes(c));
     const head = `<div class="panel"><div class="panel-head"><div><h2>${esc(a.title)}</h2><div class="muted">Item ${a.no} · ${a.queue.length} Official Skill${a.queue.length === 1 ? "" : "s"} · TBD skills get their officials once they become Official</div></div>
-      <div class="factions">${mItemPill(a)}${!open && !locked ? `<button class="btn green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open" ${live ? "" : "disabled"}>▶ Start this item</button>` : ""}
-        ${open ? `<button class="btn" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">■ Pause</button>` : ""}</div></div>${oSteps(a)}</div>`;
+      <div class="factions">${mItemPill(a)}${!open && !locked ? `<button class="btn green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Start this item</button>` : ""}
+        ${open ? `<button class="btn" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} Pause</button>` : ""}</div></div>${oSteps(a)}</div>`;
     if (!a.queue.length) return head + `<div class="panel"><div class="note warn">There are no Official Skills yet. Confirm the registration round first, or set skill statuses.</div>
       <div class="factions"><button class="btn" data-act="m-off-act" data-id="refresh">Rebuild the list of skills</button></div></div>`;
     // step 1: Jury Chairpersons
@@ -1353,12 +1804,12 @@
         <div class="factions">${a.jcConfirmed ? `<span class="pill good">Confirmed ${fmtWhen(a.jcConfirmed.at)}</span>${locked ? "" : `<button class="btn small" data-act="m-off-act" data-id="reopen-jc">Reopen</button>`}` : ""}</div></div>
       <label class="switch"><input type="checkbox" data-change="m-off-neutral" ${a.neutral ? "checked" : ""} ${canJc ? "" : "disabled"}><i></i><span><b>Neutral chair</b>: not from a country taking part in the skill or hosting it, wherever the equal shares allow. The meeting can switch this off, or change any chair, before confirming.</span></label>
       ${missing.length ? `<div class="note warn">Not in the draw, because no Technical Delegate is registered: ${missing.map(([, n]) => esc(n)).join(", ")}. They can register one in the Delegation tab before the draw.</div>` : ""}
-      <div class="filters">${canJc ? `<button class="btn ${draw ? "" : "primary"}" data-act="m-off-draw" ${open ? "" : "disabled"} title="${open ? "" : "Start this item first"}">🎲 ${draw ? "Draw again" : "Draw the Jury Chairpersons"}</button>` : ""}
+      <div class="filters">${canJc ? `<button class="btn ${draw ? "" : "primary"}" data-act="m-off-draw" ${open ? "" : "disabled"} title="${open ? "" : "Start this item first"}">${icon("dice")} ${draw ? "Draw again" : "Draw the Jury Chairpersons"}</button>` : ""}
         ${draw ? `<span class="muted" style="font-size:13px">Draw ${a.draws.length} · ${fmtWhen(draw.at)} · code <code>${esc(draw.code.slice(0, 16))}…</code></span><button class="btn small" data-act="m-off-verify">Check the draw</button>` : ""}
         ${draw && (draw.notNeutral || []).length ? `<span class="pill warn">Not neutral by the draw: ${draw.notNeutral.map((x) => esc(rSkill(x).name)).join(", ")}</span>` : ""}</div>
       <div class="grid-jc"><div class="tablebox"><table class="jct"><thead><tr><th>#</th><th>Skill</th><th>Taking part</th><th>Jury Chairperson</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
         <div><b style="font-size:13px">Juries per country</b><div class="muted" style="font-size:12px;margin-bottom:6px">${sh.max - sh.min > 1 ? `<span style="color:var(--warn);font-weight:700">Not equal: shares differ by ${sh.max - sh.min}.</span>` : "Equal shares: no country has more than one jury more than another."}</div>${shares}</div></div>
-      ${canJc ? `<div class="factions"><button class="btn primary" data-act="m-off-act" data-id="confirm-jc" ${a.queue.every((id) => a.posts[id].jc) ? "" : "disabled"}>✓ Confirm the Jury Chairpersons</button></div>` : ""}</div>`;
+      ${canJc ? `<div class="factions"><button class="btn primary" data-act="m-off-act" data-id="confirm-jc" ${a.queue.every((id) => a.posts[id].jc) ? "" : "disabled"}>${icon("check")} Confirm the Jury Chairpersons</button></div>` : ""}</div>`;
     // step 2: Chief Expert and Deputy
     let ce = "";
     if (a.jcConfirmed) {
@@ -1376,7 +1827,7 @@
           <div class="filters" style="align-items:center"><span class="num-badge">${a.queue.indexOf(cur) + 1}</span><h2 style="font-size:24px;margin:0">${esc(sk.name)}</h2>${p.agreed ? `<span class="pill good">Agreed</span>` : `<span class="pill live">Choosing</span>`}</div>
           <div class="muted" style="font-size:14px">Jury Chairperson: <b>${esc(countryName(p.jc))}</b> · ${esc(oTd(a, p.jc))}. Choose, as agreed in the room, the Chief Expert and the Deputy from the ${part.length} countries taking part. They must be two different countries.</div>
           <div class="otiles">${tiles || `<div class="note warn">No country has an active entry in this skill.</div>`}</div>
-          <div class="factions">${locked ? "" : p.agreed ? `<button class="btn" data-act="m-off-unagree" data-id="${esc(cur)}">Change</button>` : `<button class="btn primary" data-act="m-off-agree" data-id="${esc(cur)}" ${p.ce && (p.dce || part.length < 2) ? "" : "disabled"}>✓ Agreed · next skill</button>`}</div></section>`;
+          <div class="factions">${locked ? "" : p.agreed ? `<button class="btn" data-act="m-off-unagree" data-id="${esc(cur)}">Change</button>` : `<button class="btn primary" data-act="m-off-agree" data-id="${esc(cur)}" ${p.ce && (p.dce || part.length < 2) ? "" : "disabled"}>${icon("check")} Agreed · next skill</button>`}</div></section>`;
       } else main = `<section class="panel"><h2>2 · Chief Expert and Deputy</h2><p class="muted" style="margin:0">${oAgreed(a)} of ${a.queue.length} skills agreed. ${open ? "Pick a skill on the left to show its participating countries to the room." : "Start this item to call the skills."}</p></section>`;
       ce = `<div class="rr"><div class="queue">${queue}</div><div style="display:grid;gap:18px">${main}</div></div>`;
     }
@@ -1470,6 +1921,11 @@
       <div class="prule">General rule: an Official Skill has ${esc(ruleText(rule))}. Skills below it are TBD.</div>
       ${body}</div>`;
   }
+  function viewProjectorRoll(m, head) {
+    return `<div class="projector">${head}<div><div class="sub">Roll call</div><h1>${m.attendanceOpen ? "Delegations, please confirm your attendance" : "Waiting for the next agenda item"}</h1></div>
+      <div class="rgrid">${COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
+        return `<div class="rg ${at.present ? "present" : "absent"}">${flagImg(c, "pj")}<div class="pw"><b>${esc(n)}</b>${at.delegate ? `<span class="rep">${esc(at.delegate)}</span>` : ""}${at.position ? `<span class="pos">${esc(at.position)}</span>` : ""}<span class="st">${at.present ? "✓ Present" : "Not checked in"}</span></div></div>`; }).join("")}</div></div>`;
+  }
   function viewProjector() {
     const m = S.isCentral ? (liveMeeting() || mSelected()) : null;
     if (!m) return `<div class="empty">No meeting to show.</div>`;
@@ -1478,13 +1934,15 @@
     const head = `<div class="hd"><img src="${logoSrc()}" alt=""><div><div class="sub">WorldSkills ASEAN Special Edition 2027</div><div style="font-size:22px;font-weight:700">${esc(m.title)}</div></div>
       <span class="spacer"></span><div style="text-align:right"><div style="font-size:34px;font-weight:800">${m.present}/${m.total}</div><div class="sub" style="font-size:15px">present · quorum ${m.quorumMet ? "met" : "not met"}</div></div>
       <a class="exit" href="#meetings" style="margin-left:14px;text-decoration:none">Exit</a></div>`;
+    const pj = m.settings.projector || "auto";
+    if (pj === "summary") { const r = [...m.agenda].reverse().find(isRound); if (r) return viewProjectorSummary(m, r, head); }
+    if (pj === "officials") { const o = m.agenda.find((x) => isOff(x) && x.status === "open") || [...m.agenda].reverse().find(isOff); if (o) return viewProjectorOfficials(m, o, head); }
+    if (pj === "roll") return viewProjectorRoll(m, head);
     if (isRound(a)) return viewProjectorRound(m, a, head);
     if (isOff(a)) return viewProjectorOfficials(m, a, head);
     const lastClosed = [...m.agenda].filter((x) => x.status === "closed" && x.closedAt).sort((x, y) => y.closedAt - x.closedAt)[0];
     if (!m.agenda.some((x) => x.status === "open") && isRound(lastClosed) && rCalled(lastClosed) === (lastClosed.queue || []).length) return viewProjectorSummary(m, lastClosed, head);
-    if (!a) return `<div class="projector">${head}<div><div class="sub">Roll call</div><h1>${m.attendanceOpen ? "Delegations, please confirm your attendance" : "Waiting for the next agenda item"}</h1></div>
-      <div class="rgrid">${COUNTRIES.map(([c, n]) => { const at = m.attendance[c] || {};
-        return `<div class="rg ${at.present ? "present" : "absent"}">${flagImg(c, "pj")}<div class="pw"><b>${esc(n)}</b>${at.delegate ? `<span class="rep">${esc(at.delegate)}</span>` : ""}${at.position ? `<span class="pos">${esc(at.position)}</span>` : ""}<span class="st">${at.present ? "✓ Present" : "Not checked in"}</span></div></div>`; }).join("")}</div></div>`;
+    if (!a) return viewProjectorRoll(m, head);
     const closed = a.status === "closed";
     const grid = COUNTRIES.map(([c, n]) => { const v = a.votes[c], at = m.attendance[c] || {};
       return `<div class="vg ${!at.present && !v ? "absent" : v ? (closed ? v.choice : "done") : ""}" title="${esc(n)}">${flagImg(c, "sm")}<span class="pw"><b>${c}</b>${at.delegate ? `<small>${esc(at.delegate)}</small>` : ""}</span><span class="ic">${v ? (closed ? M_ICON[v.choice] : "✓") : at.present ? "…" : "—"}</span></div>`; }).join("");
@@ -1534,28 +1992,66 @@
         [660, 880].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.08, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16); o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + 0.17); }); } catch (e) {}
       if (S.view === "meetings") window.scrollTo(0, 0); else toast(round ? `Registration is open for ${rSkill(a.current).name}. Open the Meetings tab.` : `Voting is open on item ${a.no}. Open the Meetings tab.`);
     }
+    if (M.lastOpen !== undefined && id !== M.lastOpen) {
+      announce(!id ? "No item is open. The screen is on standby." : round ? `Registration is open for ${rSkill(a.current).name}.${needs ? " Answer now." : ""}` : `Item ${a.no} is open: ${a.title}.${needs ? " Vote now." : ""}`);
+      if (S.view === "meetings") M.focusCard = true;
+    }
     M.lastOpen = id;
+  }
+  // keyboard shortcuts for the Chair, so eyes can stay on the room
+  const CHAIR_KEYS = [["N", "Next step (the blue button in the Now bar)"], ["O", "Open voting on the next item, or close the open vote"], ["1 – 6", "Attendance, Agenda, Registration round, Skill officials, Country screen, Results"], ["P", "Open the projector view in a new window"], ["?", "Show these shortcuts"]];
+  function chairHelp() { ask({ title: "Keyboard shortcuts", html: `<dl class="keys">${CHAIR_KEYS.map(([k, l]) => `<dt><kbd>${k}</kbd></dt><dd>${esc(l)}</dd>`).join("")}</dl><p class="muted" style="margin:0">Shortcuts work in the Chair's console when you are not typing in a field.</p>`, ok: "Close", cancel: false }); }
+  function chairKeys(ev) {
+    if (!S.isCentral || S.view !== "meetings" || ev.ctrlKey || ev.metaKey || ev.altKey || !$("#modal").hidden || !$("#dialog").hidden) return;
+    if (ev.target.matches && ev.target.matches("input, select, textarea, [contenteditable]")) return;
+    const m = mSelected(); if (!m) return;
+    const k = ev.key.toLowerCase(), tabs = ["attendance", "agenda", "round", "officials", "country", "results"];
+    const fire = (attrs) => { const b = document.createElement("button"); Object.assign(b.dataset, attrs); ev.preventDefault(); meetingAct(b, attrs.act, attrs.id); };
+    if (k === "n") { const b = $(".nowbar .next"); if (b) { ev.preventDefault(); b.click(); } }
+    else if (k === "o") {
+      const open = m.agenda.find((a) => a.status === "open" && !isRound(a) && !isOff(a)), pend = m.agenda.find((a) => a.status === "pending" && !isRound(a) && !isOff(a));
+      if (open) fire({ act: "m-item-status", id: open.id, status: "closed" }); else if (pend && m.status === "live") fire({ act: "m-item-status", id: pend.id, status: "open" }); else toast("No vote to open or close.");
+    }
+    else if (/^[1-6]$/.test(k)) { ev.preventDefault(); M.tab = tabs[Number(k) - 1]; render(true); if (M.tab === "country") mLoadPreview(); }
+    else if (k === "p") { ev.preventDefault(); window.open(`${location.pathname}#projector`, "_blank"); }
+    else if (ev.key === "?") { ev.preventDefault(); chairHelp(); }
   }
   async function meetingAct(t, a, id) {
     const m = S.isCentral ? mSelected() : liveMeeting();
     const mid = m ? encodeURIComponent(m.id) : "";
     const iurl = (x) => `/api/meetings/${mid}/agenda/${encodeURIComponent(x)}`;
+    if (t.dataset.round) M.roundId = t.dataset.round;
+    if (t.dataset.off) M.offId = t.dataset.off;
+    if (t.dataset.goto) M.tab = t.dataset.goto;
+    if (a === "m-late-new") { mLateForm(m, true); return; }
+    if (a === "m-late-ask") { mLateForm(m, false); return; }
+    if (a === "m-late-cancel") { const L = m.late; if (await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(L.item)}/late`, { action: "cancel", id }, "Request withdrawn")) render(true); return; }
+    if (a === "m-late-act") { const it = rItem(m), x = (it.late || []).find((y) => y.id === id), sk = x && rSkill(x.skillId), act = t.dataset.action;
+      if (act === "decline" && !(await ask({ title: `Decline the change for ${countryName(x.country)}?`, body: `${countryName(x.country)} keeps ${rAns(sk, x.before) || "no entry"} in ${sk.name}. The country sees that the request was declined; you can reopen it later.`, ok: "Decline", danger: true }))) return;
+      if (act === "agree" && !(await ask({ title: `Agree and apply the change for ${countryName(x.country)}?`, body: `${sk.name}: ${rAns(sk, x.before) || "no answer"} → ${rAns(sk, x)}. ${x.join ? "Provisional entries are created to match" : "The country's entries in the skill are withdrawn"}, and the skill is classified again (Official or TBD) under the rule adopted with the round. There is no members' vote.`, ok: "Agree and apply" }))) return;
+      const r = await api("POST", `${iurl(it.id)}/late`, { action: act, id }, act === "agree" ? "" : { decline: "Declined", reopen: "Reopened" }[act]);
+      if (r && r.applied) toast(lateAppliedText(r.applied, sk));
+      return; }
+    if (a === "m-rollcall") { await api("PUT", `/api/meetings/${mid}`, { attendanceOpen: true }, "Roll call opened"); return; }
+    if (a === "m-full") { M.full = true; render(true); return; }
+    if (a === "m-keys") { chairHelp(); return; }
     if (a === "m-toggle") { M.open.has(id) ? M.open.delete(id) : M.open.add(id); render(true); }
     else if (a === "m-choose") { const d = M.drafts[id]; if (d) { d.choice = t.dataset.choice; render(true); } }
     else if (a === "m-edit-vote") { M.editing[id] = true; delete M.drafts[id]; render(true); }
     else if (a === "m-cancel-edit") { M.editing[id] = false; delete M.drafts[id]; render(true); }
     else if (a === "m-select") { M.id = id; M.preview = null; render(true); if (M.tab === "country") mLoadPreview(); }
-    else if (a === "m-tab") { M.tab = id; render(true); if (id === "country") mLoadPreview(); }
+    else if (a === "m-tab") { M.tab = id; render(true); if (id === "country") mLoadPreview();
+      if (t.dataset.scroll) { const sel = document.querySelector(`select[data-change="m-decision"][data-id="${CSS.escape(t.dataset.scroll)}"]`); if (sel) { sel.scrollIntoView({ block: "center" }); sel.focus({ preventScroll: true }); } } }
     else if (a === "m-round-new") { const r = await api("POST", `/api/meetings/${mid}/agenda`, { kind: "registration" }, "Registration round added"); if (r) { M.roundId = r.id; M.tab = "round"; render(true); } }
     else if (a === "m-rgroup") { M.rgroup = id; render(true); }
     else if (a === "m-off-new") { const r = await api("POST", `/api/meetings/${mid}/agenda`, { kind: "officials" }, "Skill officials added to the agenda"); if (r) { M.offId = r.id; M.tab = "officials"; render(true); } }
     else if (a === "m-off-pick") { M.offId = id; M.tab = "officials"; render(true); }
     else if (a === "m-off-draw") { const it = oItem(m); M.offId = it.id; let reason = "";
-      if (it.draws.length) { reason = prompt("Why draw again? The reason is kept in the record, with every earlier draw."); if (!reason) return; }
+      if (it.draws.length) { reason = await ask({ title: "Draw the Jury Chairpersons again?", body: `The new draw replaces the current chairs. The reason is kept in the record, with all ${it.draws.length} earlier draw${it.draws.length === 1 ? "" : "s"}.`, input: { label: "Why draw again?", placeholder: "e.g. A Technical Delegate was registered after the first draw", required: "Give the reason; it is kept in the record." }, ok: "Draw again" }); if (!reason) return; }
       await api("POST", `${iurl(it.id)}/officials`, { action: "draw", reason }, "Jury Chairpersons drawn"); }
     else if (a === "m-off-verify") { const it = oItem(m); M.offId = it.id; const r = await api("POST", `${iurl(it.id)}/officials`, { action: "verify" }); if (r) toast(r.match ? "Checked: running the draw again from its code gives the same result." : "The current chairs differ from the draw: some were changed in the meeting."); }
     else if (a === "m-off-act") { const it = oItem(m); M.offId = it.id;
-      if (id === "record" && !confirm(`The members adopted the list. Record the Jury Chairperson, Chief Expert and Deputy for ${it.queue.length} skills? They are saved on each skill and can no longer change here.`)) return;
+      if (id === "record" && !(await ask({ title: "Record the appointments?", body: `The members adopted the list. The Jury Chairperson, Chief Expert and Deputy of ${it.queue.length} skill${it.queue.length === 1 ? "" : "s"} are saved on each skill and can no longer change here.`, ok: `Record ${it.queue.length} skill${it.queue.length === 1 ? "" : "s"}` }))) return;
       await api("POST", `${iurl(it.id)}/officials`, { action: id }, { "confirm-jc": "Jury Chairpersons confirmed", "reopen-jc": "Reopened", refresh: "List of skills rebuilt", record: "Appointments recorded", adopt: "Put to the members for adoption" }[id] || ""); }
     else if (a === "m-off-call") { const it = oItem(m); M.offId = it.id; await api("POST", `${iurl(it.id)}/officials`, { action: "call", skillId: id }); }
     else if (a === "m-off-ce") { const it = oItem(m), p = it.posts[id], k = t.dataset.k, c = t.dataset.c, other = k === "ce" ? "dce" : "ce"; M.offId = it.id;
@@ -1568,10 +2064,10 @@
     else if (a === "m-round-pick") { M.roundId = id; M.tab = "round"; render(true); }
     else if (a === "m-round-open") { const it = rItem(m); await api("POST", `${iurl(it.id)}/round`, { action: "open", skillId: id }); }
     else if (a === "m-round-act") { const it = rItem(m);
-      if (id === "next" || id === "close") { const s = rSum(it, it.current || ""); if (it.current && s.answered < m.present && !confirm(`${m.present - s.answered} present countr${m.present - s.answered === 1 ? "y has" : "ies have"} not answered. Close ${rSkill(it.current).name} anyway?`)) return; }
+      if (id === "next" || id === "close") { const s = rSum(it, it.current || ""), k = m.present - s.answered; if (it.current && k > 0 && !(await ask({ title: `Close ${rSkill(it.current).name}?`, body: `${k} present countr${k === 1 ? "y has" : "ies have"} not answered yet. ${k === 1 ? "It" : "They"} can no longer answer for this skill once it is closed, unless you reopen it.`, ok: `Close: ${k} not answered`, danger: true }))) return; }
       await api("POST", `${iurl(it.id)}/round`, { action: id }, id === "refresh" ? "List of skills rebuilt" : ""); }
     else if (a === "m-round-confirm") { const it = rItem(m), n = it.queue.reduce((t, x) => t + rSum(it, x).entries, 0);
-      if (!confirm(`The members adopted the results. Create ${n} Provisional entr${n === 1 ? "y" : "ies"} now, and set each skill to Official or TBD under the general rule?`)) return;
+      if (!(await ask({ title: "Create the Provisional entries?", body: `The members adopted the results. ${n} Provisional entr${n === 1 ? "y is" : "ies are"} created now, and each skill is set to Official or TBD under the general rule.`, ok: `Create ${n} entr${n === 1 ? "y" : "ies"}` }))) return;
       const r = await api("POST", `${iurl(it.id)}/confirm`, {}, ""); if (r) toast(`${r.created} entr${r.created === 1 ? "y" : "ies"} created${r.upgraded ? `, ${r.upgraded} moved to Provisional` : ""} · skill status updated`); }
     else if (a === "m-round-record") mRoundRecordForm(m, id);
     else if (a === "m-round-join") { const d = M.rdrafts[id]; if (d) { d.join = t.dataset.v === "1"; render(true); } }
@@ -1580,13 +2076,14 @@
     else if (a === "m-round-cancel") { M.editing["r:" + id] = false; delete M.rdrafts[id]; render(true); }
     else if (a === "m-new") mMeetingForm(null);
     else if (a === "m-edit") mMeetingForm(m);
-    else if (a === "m-delete") { if (!confirm(`Delete “${m.title}”? This cannot be undone.`)) return; if (await api("DELETE", `/api/meetings/${mid}`, undefined, "Meeting deleted")) M.id = null; render(true); }
+    else if (a === "m-delete") { if (!(await ask({ title: `Delete “${m.title}”?`, body: "The meeting, its agenda and its attendance are removed. This cannot be undone.", ok: "Delete meeting", danger: true }))) return; if (await api("DELETE", `/api/meetings/${mid}`, undefined, "Meeting deleted")) M.id = null; render(true); }
     else if (a === "m-status") {
       const s = t.dataset.status, msg = s === "live" ? "Meeting started" : "Meeting closed";
-      if (s === "closed" && !confirm(`Close “${m.title}”? Any open item is closed and the roll call ends.`)) return;
+      if (s === "closed" && !(await ask({ title: `Close “${m.title}”?`, body: `Any open item is closed and the roll call ends. Countries see the meeting as closed. You can reopen it later from the ⋯ menu.`, ok: "Close meeting" }))) return;
       await api("PUT", `/api/meetings/${mid}`, { status: s }, msg);
     }
-    else if (a === "m-mark") await api("POST", `/api/meetings/${mid}/attendance/${id}`, { present: t.dataset.present === "1" });
+    else if (a === "m-mark") { const on = t.dataset.present === "1";
+      if (await api("POST", `/api/meetings/${mid}/attendance/${id}`, { present: on }) && !on) toast(`${countryName(id)} marked absent`, { undo: () => api("POST", `/api/meetings/${mid}/attendance/${id}`, { present: true }, `${countryName(id)} marked present`) }); }
     else if (a === "m-delegate") { const at = m.attendance[id] || {};
       formSheet(`${countryName(id)}: representative and flag`, `${m.title} · shown on the projector`, `<form class="f" data-form="m-delegate" data-id="${esc(m.id)}" data-item="${id}">
         <label class="fl">Name of representative<input type="text" name="delegate" maxlength="100" value="${esc(at.delegate || "")}"></label>
@@ -1595,15 +2092,16 @@
           <div class="flagrow">${flagOf(id) ? `<img class="flag xl" src="${flagSrc(id)}" alt="Current flag"><button type="button" class="btn small danger" data-act="m-flag-del" data-id="${id}">Remove flag</button>` : `<span class="cc lg">${esc(id)}</span><span class="muted" style="font-size:13px">No flag yet. The country code is shown instead.</span>`}</div>
           <input type="file" name="flag" accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp" aria-label="Upload flag"><small class="muted" style="display:block;margin-top:4px">SVG, PNG, JPG or WEBP, up to 1 MB. A 3:2 image without a border looks best.</small></div>
         <p class="err" id="form-err" hidden></p><div class="factions"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`); }
-    else if (a === "m-flag-del") { if (!confirmOnce("Confirm remove")) return; if (await api("DELETE", `/api/flags/${id}`, undefined, "Flag removed")) { closeModal(); render(true); } }
-    else if (a === "m-reset-att") { if (!confirm("Mark every country absent?")) return; await api("POST", `/api/meetings/${mid}/attendance-reset`, {}, "Attendance reset"); }
+    else if (a === "m-flag-del") { if (!(await ask({ title: `Remove the flag of ${countryName(id)}?`, body: "The country code is shown instead, in every meeting.", ok: "Remove flag", danger: true }))) return; if (await api("DELETE", `/api/flags/${id}`, undefined, "Flag removed")) { closeModal(); render(true); } }
+    else if (a === "m-reset-att") { if (!(await ask({ title: "Mark every country absent?", body: `${m.present} countr${m.present === 1 ? "y is" : "ies are"} marked present now. They need to check in again, or you mark them present.`, ok: "Mark all absent", danger: true }))) return; await api("POST", `/api/meetings/${mid}/attendance-reset`, {}, "Attendance reset"); }
     else if (a === "m-item-new") mItemForm(m, null);
     else if (a === "m-item-edit") mItemForm(m, m.agenda.find((x) => x.id === id));
-    else if (a === "m-item-delete") { if (!confirm("Delete this agenda item?")) return; await api("DELETE", iurl(id), undefined, "Item deleted"); }
+    else if (a === "m-item-delete") { const it = m.agenda.find((x) => x.id === id); if (!(await ask({ title: `Delete item ${it ? it.no : ""}?`, body: `“${it ? it.title : "This item"}” is removed from the agenda. This cannot be undone.`, ok: "Delete item", danger: true }))) return; await api("DELETE", iurl(id), undefined, "Item deleted"); }
     else if (a === "m-move") await api("POST", `${iurl(id)}/move`, { dir: t.dataset.dir });
     else if (a === "m-item-status") {
       const it = m.agenda.find((x) => x.id === id), s = t.dataset.status;
-      if (s === "closed" && it.choiceSet !== "none" && it.voted < m.present && !confirm(`${m.present - it.voted} present countries have not voted. Close voting anyway?`)) return;
+      const k = m.present - it.voted;
+      if (s === "closed" && it.choiceSet !== "none" && k > 0 && !(await ask({ title: `Close voting on item ${it.no}?`, body: `${k} present countr${k === 1 ? "y has" : "ies have"} not voted. ${k === 1 ? "It" : "They"} can no longer vote once voting is closed.`, ok: `Close voting: ${k} not voted`, danger: true }))) return;
       await api("POST", `${iurl(id)}/status`, { status: s });
     }
     else if (a === "m-notice-preset") await api("PUT", `/api/meetings/${mid}`, { notice: t.dataset.text }, t.dataset.text ? "Notice sent" : "Notice cleared");
@@ -1616,7 +2114,7 @@
     if (kind === "m-vote") {
       const d = M.drafts[item]; if (!d || !d.choice) return;
       const m = liveMeeting(), it = m && m.agenda.find((x) => x.id === item);
-      if (m && !m.settings.allowChange && !confirm(`Submit “${it.options[d.choice]}”? You cannot change it afterwards.`)) return;
+      if (m && !m.settings.allowChange && !(await ask({ title: `Submit “${it.options[d.choice]}”?`, body: "Changes are not allowed in this meeting: you cannot change your vote afterwards.", ok: `Submit: ${it.options[d.choice]}` }))) return;
       const ok = await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(item)}/vote`, { choice: d.choice, remarks: d.remarks }, "Vote recorded");
       if (ok) { M.editing[item] = false; delete M.drafts[item]; render(true); }
       return;
@@ -1624,7 +2122,7 @@
     if (kind === "m-round-answer") {
       const m = liveMeeting(), it = m && m.agenda.find((x) => x.id === item), cur = it && it.current, d = cur && M.rdrafts[cur]; if (!d || d.join === null) return;
       const team = rTeam(rSkill(cur)), body = { skillId: cur, join: d.join, ...(d.join && !team ? { count: d.count } : {}) };
-      if (!m.settings.allowChange && !confirm("Submit this answer? You cannot change it afterwards.")) return;
+      if (!m.settings.allowChange && !(await ask({ title: "Submit this answer?", body: "Changes are not allowed in this meeting: you cannot change your answer afterwards.", ok: "Submit answer" }))) return;
       if (await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(item)}/answer`, body, "Answer recorded")) { M.editing["r:" + cur] = false; delete M.rdrafts[cur]; render(true); }
       return;
     }
@@ -1632,6 +2130,17 @@
       const m = S.meetings.find((x) => x.id === form.dataset.id), it = m && rItem(m), ans = v("ans"); if (!it || !ans) return formErr("Choose an answer.");
       const body = { country: item, skillId: it.current, join: ans !== "no", ...(ans !== "no" && !rTeam(rSkill(it.current)) ? { count: Number(ans) } : {}) };
       if (await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(it.id)}/answer`, body, "Answer recorded")) closeModal();
+      return;
+    }
+    if (kind === "m-late") {
+      const ans = v("answer"), sel = form.querySelector('select[name="skillId"]'), team = sel && sel.selectedOptions[0] && sel.selectedOptions[0].dataset.team === "1";
+      if (form.querySelector('select[name="country"]') && !v("country")) return fieldErr(form, "country", "Choose the country.");
+      if (!v("skillId")) return fieldErr(form, "skillId", "Choose a skill.");
+      if (!ans) return fieldErr(form, "answer", "Choose an answer.");
+      if (team && ans === "2") return fieldErr(form, "answer", "A team skill takes 1 team per country.");
+      const body = { action: "request", skillId: v("skillId"), join: ans !== "0", count: Number(ans), reason: v("reason"), ...(v("country") ? { country: v("country") } : {}) };
+      const r = await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(item)}/late`, body, S.isCentral ? "" : "Request sent to the Chair");
+      if (r) { closeModal(); if (r.applied) toast(lateAppliedText(r.applied, rSkill(body.skillId))); render(true); }
       return;
     }
     if (kind === "m-notice") return api("PUT", `/api/meetings/${mid}`, { notice: v("notice") }, v("notice") ? "Notice sent" : "Notice cleared");
@@ -1659,10 +2168,11 @@
     }
   }
   async function meetingChange(t, k) {
+    if (k === "m-late-skill") { const team = t.selectedOptions[0] && t.selectedOptions[0].dataset.team === "1", two = t.form.querySelector('input[name="answer"][value="2"]'); if (two) { two.disabled = team; if (team && two.checked) two.checked = false; } return; }
     const m = mSelected(); if (!m) return;
     const mid = encodeURIComponent(m.id);
     if (k === "m-attendance") await api("PUT", `/api/meetings/${mid}`, { attendanceOpen: t.checked }, t.checked ? "Roll call opened" : "Roll call closed");
-    else if (k === "m-setting") await api("PUT", `/api/meetings/${mid}`, { settings: { [t.dataset.id]: t.type === "checkbox" ? t.checked : t.value } }, "Country screens updated");
+    else if (k === "m-setting") await api("PUT", `/api/meetings/${mid}`, { settings: { [t.dataset.id]: t.type === "checkbox" ? t.checked : t.value } }, t.dataset.id === "projector" ? `Projector shows: ${(PROJ_OPTS.find((x) => x[0] === t.value) || ["", t.value])[1]}` : "Country screens updated");
     else if (k === "m-decision") await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(t.dataset.id)}/decision`, { decision: t.value }, "Decision recorded");
     else if (k === "m-preview") { M.previewCode = t.value; mLoadPreview(); }
     else if (k === "m-off-neutral") { const it = oItem(m); await api("POST", `/api/meetings/${mid}/agenda/${encodeURIComponent(it.id)}/officials`, { action: "neutral", on: t.checked }, t.checked ? "Neutral chair rule on" : "Neutral chair rule off"); }
@@ -1684,8 +2194,15 @@
     if (a.startsWith("m-")) { ev.preventDefault(); return meetingAct(t, a, id); }
     const confirmOnce = (label) => { if (t.dataset.sure === "1") return true; t.dataset.sure = "1"; t.textContent = label; return false; };
     if (a === "close") { closeModal(); render(); }
+    else if (a === "f-clear") { S.filter = { host: "all", status: "active", q: "" }; render(true); }
+    else if (a === "more-stats") { S.moreStats = !S.moreStats; render(true); }
+    else if (a === "big-text") { S.big = !S.big; try { localStorage.setItem("ws27-big", S.big ? "1" : "0"); } catch (e) {} applyBig(); render(true); toast(S.big ? "Larger text on. It is remembered on this device." : "Normal text size"); }
+    else if (a === "acting-stop") { S.actingAs = ""; try { localStorage.setItem("ws27-acting", ""); } catch (e) {} render(); toast("Back to Central only"); }
+    else if (a === "open-acct") { const d = $("#who details.acct"); if (d) { d.open = true; setTimeout(() => { const sel = $("#acting"); if (sel) sel.focus(); }, 0); } }
+    else if (a === "dirty-discard") { S.dirty = null; render(true); toast("Changes discarded"); if (S.deferred) scheduleRefresh(); }
+    else if (a === "dirty-save") { const f = document.querySelector(`#main form[data-form="${S.dirty}"]`); if (f) f.requestSubmit(); }
     else if (a === "auth-switch") { S.authView = S.authView === "signup" ? "login" : "signup"; render(); }
-    else if (a === "logout") { await api("POST", "/api/auth/logout", {}, "", { noRefresh: true, auth: true }); stopLive(); S.me = null; S.actingAs = ""; S.newPw = null; S.pwPrompted = false; closeModal(); location.hash = ""; render(); }
+    else if (a === "logout") { if (!(await leaveIfClean())) return; await api("POST", "/api/auth/logout", {}, "", { noRefresh: true, auth: true }); stopLive(); S.me = null; S.actingAs = ""; S.newPw = null; S.pwPrompted = false; closeModal(); history.replaceState(null, "", location.pathname); S.view = "home"; render(); }
     else if (a === "password") passwordForm(false);
     else if (a === "logo-reset") { if (!confirmOnce("Confirm restore")) return; if (await api("DELETE", "/api/branding/logo", undefined, "Default logo restored")) { S.logoBust = Date.now(); syncLogo(); render(); } }
     else if (a === "sector-suggest") { let n = 0; for (const sel of document.querySelectorAll("select[data-skill]")) if (!sel.value && sel.dataset.suggest) { sel.value = sel.dataset.suggest; n++; } toast(n ? `Filled in ${n}. Check them, then press Save sectors.` : "Nothing to fill in."); }
@@ -1700,7 +2217,8 @@
     else if (a === "entry-docs") entryDocsSheet(id);
     else if (a === "add-delegate") delegateForm(null, t.dataset.role);
     else if (a === "edit-delegate") delegateForm(S.delegates.find((x) => x.id === id));
-    else if (a === "del-delegate") { if (!confirmOnce("Confirm remove")) return; await api("DELETE", `/api/delegates/${encodeURIComponent(id)}`, undefined, "Removed"); }
+    else if (a === "del-delegate") { const d = S.delegates.find((x) => x.id === id); if (!d) return;
+      if (await api("DELETE", `/api/delegates/${encodeURIComponent(id)}`, undefined, "")) toast(`${d.name} removed`, { undo: () => api("POST", "/api/delegates", { country: d.country, role: d.role, name: d.name, position: d.position || "", email: d.email || "", phone: d.phone || "", notes: d.notes || "" }, `${d.name} restored`) }); }
     else if (a === "withdraw") { if (!confirmOnce("Confirm withdraw")) return; await api("POST", `/api/entries/${encodeURIComponent(id)}/withdraw`, {}, "Entry withdrawn"); }
     else if (a === "edit-host") hostForm(myCountry());
     else if (a === "upload") uploadForm(t.dataset.scope, id);
@@ -1708,42 +2226,77 @@
     else if (a === "doc-del-cancel") { const k = S.pendingDel || ""; S.pendingDel = null; const sc = k.split("|"); if (sc[0] === "entry") entryDocsSheet(sc[1]); else render(true); }
     else if (a === "doc-del-confirm") removeDoc(t.dataset.key);
     else if (a === "user-approve") await api("PUT", `/api/users/${encodeURIComponent(id)}`, { status: "active" }, "Account approved");
-    else if (a === "user-toggle") { const u = S.users.find((x) => x.id === id); if (!u) return; await api("PUT", `/api/users/${encodeURIComponent(id)}`, { status: u.status === "disabled" ? "active" : "disabled" }, u.status === "disabled" ? "Account enabled" : "Account disabled"); }
-    else if (a === "user-reset") { if (!confirmOnce("Confirm reset")) return; const u = S.users.find((x) => x.id === id); const res = await api("POST", `/api/users/${encodeURIComponent(id)}/reset-password`, {}, "Password reset"); if (res) { S.newPw = { name: u ? u.name : "this account", password: res.password }; render(); } }
-    else if (a === "user-delete") { if (!confirmOnce("Confirm")) return; await api("DELETE", `/api/users/${encodeURIComponent(id)}`, undefined, "Account removed"); }
+    else if (a === "user-toggle") { const u = S.users.find((x) => x.id === id); if (!u) return; const was = u.status, to = was === "disabled" ? "active" : "disabled";
+      if (await api("PUT", `/api/users/${encodeURIComponent(id)}`, { status: to }, "")) toast(to === "disabled" ? `${u.name} can no longer sign in` : `${u.name} can sign in again`, { undo: () => api("PUT", `/api/users/${encodeURIComponent(id)}`, { status: was }, "Undone") }); }
+    else if (a === "user-reset") { const u = S.users.find((x) => x.id === id);
+      if (!(await ask({ title: "Reset the password?", body: `${u ? u.name : "This account"} gets a new temporary password, shown to you once. Their current password stops working.`, ok: "Reset password" }))) return;
+      const res = await api("POST", `/api/users/${encodeURIComponent(id)}/reset-password`, {}, "Password reset"); if (res) { S.newPw = { name: u ? u.name : "this account", password: res.password }; S.sub.central = "accounts"; render(); } }
+    else if (a === "user-delete") { const u = S.users.find((x) => x.id === id), decline = t.dataset.what === "decline";
+      if (!(await ask({ title: decline ? "Decline this request?" : "Delete this account?", body: decline ? `${u ? u.name : "The person"} will not get access. They can send a new request later.` : `${u ? u.name : "This account"} can no longer sign in, and the account is removed. Their past changes stay in the log. This cannot be undone.`, ok: decline ? "Decline" : "Delete account", danger: true }))) return;
+      await api("DELETE", `/api/users/${encodeURIComponent(id)}`, undefined, decline ? "Request declined" : "Account removed"); }
     else if (a === "copy-pw") {
       const el = $("#new-pw"); if (!el) return;
       try { await navigator.clipboard.writeText(el.textContent); toast("Copied"); }
       catch (e) { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Selected. Press Ctrl+C to copy."); }
     }
   });
+  // menus and term pop-ups: one open at a time, placed on screen, closed after a choice
+  document.addEventListener("click", (ev) => {
+    const sum = ev.target.closest("details.pop > summary");
+    closePops(sum ? sum.parentElement : null);
+    const item = ev.target.closest("details.pop .mi");
+    if (item) item.closest("details").open = false;
+    // leaving a form with unsaved changes
+    const link = ev.target.closest('a[href^="#"]');
+    if (link && S.dirty && link.getAttribute("href") !== location.hash) { ev.preventDefault(); ev.stopImmediatePropagation(); leaveIfClean().then((ok) => { if (ok) location.hash = link.getAttribute("href"); }); }
+  }, true);
+  document.addEventListener("toggle", (ev) => { const d = ev.target; if (d.matches && d.matches("details.pop") && d.open) { placePop(d); const f = d.querySelector(".popbox select, .popbox .mi"); if (f && d.classList.contains("menu") && ev.target.querySelector("summary") === document.activeElement) f.focus({ preventScroll: true }); } }, true);
+  document.addEventListener("scroll", (ev) => {
+    const t = ev.target;
+    if (t && t.classList && t.classList.contains("tablebox")) fadeState(t);
+    if (!(t && t.closest && t.closest(".popbox"))) document.querySelectorAll("details.pop[open]").forEach(placePop);
+  }, true);
+  window.addEventListener("resize", () => { document.querySelectorAll(".tablebox").forEach(fadeState); document.querySelectorAll("details.pop[open]").forEach(placePop); });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !$("#modal").hidden) { closeModal(); render(); }
-    if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("tr[data-act]")) { ev.preventDefault(); ev.target.click(); }
+    if (ev.key === "Escape" && document.querySelector("details.pop[open]")) { const d = document.querySelector("details.pop[open]"); d.open = false; d.querySelector("summary").focus(); return; }
+    if (ev.key === "Escape" && !$("#modal").hidden) { if (S.me && S.me.mustChange) return; closeModal(); render(); return; }
+    if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("tr[data-act], [role=button][data-act]")) { ev.preventDefault(); ev.target.click(); return; }
+    chairKeys(ev);
   });
-  document.addEventListener("submit", (ev) => { const f = ev.target.closest("form[data-form]"); if (!f) return; ev.preventDefault(); onSubmit(f); });
+  document.addEventListener("submit", (ev) => { const f = ev.target.closest("form[data-form]"); if (!f) return; ev.preventDefault(); clearFieldErrs(f); onSubmit(f); });
   document.addEventListener("change", async (ev) => {
-    const t = ev.target; const k = t.dataset && t.dataset.change; if (!k) return;
+    const t = ev.target;
+    if (t.closest && t.closest("#main form[data-track]")) { S.dirty = t.closest("form").dataset.form; updateDirty(); }
+    const k = t.dataset && t.dataset.change; if (!k) return;
     if (k.startsWith("m-")) return meetingChange(t, k);
-    if (k === "acting") { S.actingAs = t.value; try { localStorage.setItem("ws27-acting", S.actingAs); } catch (e) {} render(); }
-    else if (k === "f-status") { S.filter.status = t.value; $("#skill-list").innerHTML = skillRows(); }
-    else if (k === "decision") { const e = S.entries.find((x) => x.id === t.dataset.id); if (!e || decisionOf(e) === t.value) return;
-      if (!(await api("POST", `/api/entries/${encodeURIComponent(e.id)}/decision`, { decision: t.value }, `Decision set to ${t.value}`))) t.value = decisionOf(e); }
+    if (k === "acting") { S.actingAs = t.value; try { localStorage.setItem("ws27-acting", S.actingAs); } catch (e) {} closePops(null); render(); toast(t.value ? `Acting for ${countryName(t.value)}` : "Central only"); }
+    else if (k === "f-status" || k === "f-host") { S.filter[k === "f-host" ? "host" : "status"] = t.value; render(true); }
+    else if (k === "decision") { const e = S.entries.find((x) => x.id === t.dataset.id); if (!e || decisionOf(e) === t.value) return; const was = decisionOf(e), to = t.value;
+      if (!(await api("POST", `/api/entries/${encodeURIComponent(e.id)}/decision`, { decision: to }, ""))) t.value = was;
+      else toast(`Decision set to ${to}`, { undo: () => api("POST", `/api/entries/${encodeURIComponent(e.id)}/decision`, { decision: was }, `Back to ${was}`) }); }
     else if (k === "user-role") { const val = t.value;
       await api("PUT", `/api/users/${encodeURIComponent(t.dataset.id)}`, val === "CENTRAL" ? { role: "central" } : { role: "country", country: val }, "Role updated"); }
   });
   document.addEventListener("input", (ev) => {
     const t = ev.target;
+    if (t.getAttribute && t.getAttribute("aria-invalid") === "true") { t.removeAttribute("aria-invalid"); const e = t.getAttribute("aria-describedby") && document.getElementById(t.getAttribute("aria-describedby")); if (e && e.classList.contains("field")) e.remove(); }
+    if (t.type === "date") syncDateWords(t.parentElement);
+    if (t.closest && t.closest("#main form[data-track]")) { const f = t.closest("form").dataset.form; if (S.dirty !== f) { S.dirty = f; updateDirty(); } }
     if (t.dataset && t.dataset.mdraft) return meetingInput(t);
-    if (t.id === "f-q") { S.filter.q = t.value; $("#skill-list").innerHTML = skillRows(); }
+    if (t.id === "f-q") { S.filter.q = t.value; const l = $("#skill-list"); l.innerHTML = skillRows(); enhance(l); const n = $("#f-count"); if (n) n.textContent = `${filteredSkills().length} shown`; writeHash(); }
   });
-  window.addEventListener("hashchange", () => { S.view = (location.hash || "#skills").slice(1); closeModal(); render(true); window.scrollTo(0, 0); });
-  S.view = (location.hash || "#skills").slice(1);
+  window.addEventListener("hashchange", () => { const prevView = S.view; readHash(); if (S.view !== prevView) closeModal(); render(true); if (S.view !== prevView) window.scrollTo(0, 0); });
+  window.addEventListener("beforeunload", (ev) => { if (S.dirty) { ev.preventDefault(); ev.returnValue = ""; } });
+  const narrowMq = matchMedia("(max-width: 700px)");
+  S.narrow = narrowMq.matches;
+  narrowMq.addEventListener("change", (e) => { S.narrow = e.matches; if (S.me && !S.dirty && !busyTyping()) render(true); });
+  readHash(); applyBig();
+  { const top = $(".top"); if (top && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--toph", `${top.offsetHeight + 8}px`)).observe(top); }
 
   /* ---------- boot ---------- */
   document.addEventListener("focusout", () => setTimeout(() => { if (S.deferred && !busyTyping() && $("#modal").hidden) scheduleRefresh(); }, 60));
   setInterval(() => { if (S.me && document.visibilityState === "visible") scheduleRefresh(); }, 10 * 60 * 1000);
-  setInterval(() => { document.querySelectorAll("[data-clock]").forEach((el) => { el.textContent = mClock(); }); }, 15 * 1000);
+  setInterval(() => { document.querySelectorAll("[data-clock]").forEach((el) => { el.textContent = mClock(); }); updateNet(); }, 5 * 1000);
   render();
   refresh().then(() => startLive());
 })();

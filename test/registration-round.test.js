@@ -165,3 +165,65 @@ test('after every skill is called, the members adopt the results; then all entri
   assert.match(csv.data, /Cloud Computing.*Viet Nam.*Join: 2 competitors/);
   assert.match(csv.data, /Mechatronics.*Thailand.*Join: 1 team/);
 });
+
+test('after confirmation, late changes: a country asks, the Chair agrees and it applies at once (no members vote)', async () => {
+  const url = `/api/meetings/${mid}/agenda/${rid}`, cloud = sk('Cloud Computing').id, mech = sk('Mechatronics').id;
+  const active = async (skillId, c) => (await state(central)).entries.filter((e) => e.skillId === skillId && e.country === c && e.decision !== 'Withdrawn').length;
+  // asking: present countries only, within the limits, and only for a real change
+  assert.equal((await sg('POST', `${url}/late`, { action: 'request', skillId: cloud, join: true, count: 1 })).status, 409, 'SG is not present');
+  assert.equal((await ph('POST', `${url}/late`, { action: 'request', skillId: cloud, join: true, count: 3 })).status, 400);
+  assert.equal((await vn('POST', `${url}/late`, { action: 'request', skillId: cloud, join: true, count: 2 })).status, 409, 'no change');
+  assert.equal((await ph('POST', `${url}/late`, { action: 'request', skillId: cloud, join: true, count: 1, reason: 'Competitor confirmed this morning' })).status, 200);
+  assert.equal((await th('POST', `${url}/late`, { action: 'request', skillId: cloud, join: false })).status, 200);
+  assert.equal((await ph('POST', `${url}/late`, { action: 'request', skillId: mech, join: true })).status, 200);
+  // a country sees only its own requests
+  const mPh = await meeting(ph);
+  assert.equal(mPh.late.item, rid);
+  assert.deepEqual(mPh.late.changes.map((x) => x.status), ['requested', 'requested']);
+  assert.equal(mPh.late.mine[cloud].join, false, 'PH answered not joining in the round');
+  let it = await roundItem(central);
+  assert.equal(it.late.length, 3);
+  const id = (c, s) => it.late.find((x) => x.country === c && x.skillId === s).id;
+  // effect on the skill: Mechatronics goes from 2 teams (TBD) to 3 teams from 3 countries (Official)
+  const m3 = it.late.find((x) => x.skillId === mech).effect;
+  assert.deepEqual([m3.before.class, m3.after.class], ['TBD', 'Official']);
+  assert.equal((await ph('POST', `${url}/late`, { action: 'agree', id: id('PH', cloud) })).status, 403);
+  const agendaBefore = (await meeting(central)).agenda.length;
+  // the Chair agrees: each change applies at once
+  assert.equal(await active(cloud, 'TH'), 1);
+  let r = await central('POST', `${url}/late`, { action: 'agree', id: id('PH', cloud) });
+  assert.equal(r.status, 200); assert.deepEqual([r.data.applied.created, r.data.applied.withdrawn], [1, 0]);
+  assert.equal(await active(cloud, 'PH'), 1);
+  r = await central('POST', `${url}/late`, { action: 'agree', id: id('TH', cloud) });
+  assert.deepEqual([r.data.applied.created, r.data.applied.withdrawn], [0, 1]);
+  assert.equal(await active(cloud, 'TH'), 0);
+  r = await central('POST', `${url}/late`, { action: 'agree', id: id('PH', mech) });
+  assert.equal(r.data.applied.status, 'Official');
+  assert.equal(await active(mech, 'PH'), 1);
+  assert.equal((await central('POST', `${url}/late`, { action: 'agree', id: id('PH', mech) })).status, 409, 'only once');
+  assert.equal((await central('POST', `${url}/late`, { action: 'decline', id: id('PH', mech) })).status, 409, 'already applied');
+  const after = (await state(central)).skills;
+  assert.equal(after.find((x) => x.id === mech).status, 'Official');
+  assert.equal(after.find((x) => x.id === cloud).status, 'Official'); // VN 2 + PH 1 from 2 countries
+  assert.equal((await meeting(central)).agenda.length, agendaBefore, 'no adoption item');
+  // a country can withdraw its own request before the Chair decides; a declined one leaves the entries alone
+  assert.equal((await vn('POST', `${url}/late`, { action: 'request', skillId: mech, join: false })).status, 200);
+  it = await roundItem(central);
+  assert.equal((await vn('POST', `${url}/late`, { action: 'cancel', id: id('VN', mech) })).status, 200);
+  assert.equal((await vn('POST', `${url}/late`, { action: 'request', skillId: mech, join: false })).status, 200);
+  it = await roundItem(central);
+  const vnMech = await active(mech, 'VN');
+  assert.equal((await central('POST', `${url}/late`, { action: 'decline', id: id('VN', mech) })).status, 200);
+  assert.equal(await active(mech, 'VN'), vnMech);
+  assert.equal((await vn('POST', `${url}/late`, { action: 'cancel', id: id('VN', mech) })).status, 409, 'decided');
+  // Central records a change for a present country: applied at once
+  r = await central('POST', `${url}/late`, { action: 'request', country: 'TH', skillId: cloud, join: true, count: 2 });
+  assert.equal(r.status, 200); assert.equal(r.data.applied.created, 2);
+  assert.equal(await active(cloud, 'TH'), 2);
+  assert.equal((await central('POST', `${url}/late`, { action: 'request', country: 'TH', skillId: cloud, join: false })).data.applied.withdrawn, 2);
+  // the adopted round answers stay as adopted; the country sees its new position
+  assert.equal((await roundItem(central)).rounds[cloud].answers.PH.join, false);
+  assert.deepEqual((await meeting(ph)).late.mine[cloud], { join: true, count: 1 });
+  const csv = await central('GET', `/api/export/meeting-${mid}.csv`);
+  assert.match(csv.data, /late change · SG Cloud Computing.*applied.*Thailand.*1 competitor → not joining/);
+});
