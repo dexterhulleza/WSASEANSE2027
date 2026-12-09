@@ -244,7 +244,7 @@
     const seeEntries = S.isCentral || !!member();
     return `<div class="pagehead"><div><h1>Skills catalogue</h1>
       <p class="muted">Every skill offered by the host countries. Competition window ${fmtDate(S.settings.windowStart)} – ${fmtDate(S.settings.windowEnd)} (tentative). Select a skill for details, documents and entries.</p></div></div>
-      <div class="stats"><div class="stat"><b>${liveSkills.length}</b><span>Skills</span></div><div class="stat"><b>${new Set(liveSkills.map((s) => s.host)).size}</b><span>Hosts</span></div>
+      <div class="stats"><div class="stat"><b>${liveSkills.length}</b><span>Skills</span></div><div class="stat"><b>${new Set(liveSkills.map((s) => s.host).filter(isHost)).size}</b><span>Hosts</span></div>
       ${seeEntries ? `<div class="stat"><b>${S.totals.entries}</b><span>Entries</span></div><div class="stat"><b>${S.totals.countries}</b><span>Countries entering</span></div>` : ""}</div>
       ${regBanner()}
       ${!seeEntries && S.ready ? accessNote() : ""}
