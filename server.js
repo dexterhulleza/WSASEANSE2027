@@ -293,7 +293,8 @@ route('GET', '/api/state', ({ user }) => {
   const tdOf = {}; for (const d of store.all('delegates')) if (d.role === 'td' && !tdOf[d.country]) tdOf[d.country] = d.name;
   const expertOf = (skillId, c) => { const e = store.all('entries').find((x) => x.skillId === skillId && x.country === c && x.expert && !['Withdrawn', 'Reserve'].includes(decisionOf(x))); return e ? e.expert : ''; };
   // recorded skill officials carry the current names: the Technical Delegate for the chair, the entry's expert for the others
-  const skills = store.all('skills').map((s) => ({ ...s, docs: filesFor('skill', s.id),
+  const enteredIds = new Set(store.all('entries').map((e) => e.skillId));
+  const skills = store.all('skills').map((s) => ({ ...s, docs: filesFor('skill', s.id), entered: enteredIds.has(s.id), inMeeting: skillInMeeting(s),
     ...(s.officials ? { officialNames: { jc: tdOf[s.officials.jc] || '', ce: expertOf(s.id, s.officials.ce), dce: expertOf(s.id, s.officials.dce) } } : {}) }));
   const skillMap = new Map(skills.map((s) => [s.id, s]));
   const hosts = {};
@@ -502,8 +503,19 @@ route('PUT', '/api/skills/:id', ({ user, params, body }) => {
 
 /* A skill can be deleted once its host declines it (status Withdrawn) or the
    country is no longer a host. Central may delete it with its entries and
-   files; the host country may delete its own withdrawn skill if nobody entered. */
+   files; the host country may delete its own withdrawn skill if nobody entered.
+   A skill nobody has entered and no meeting has used yet (a registration round
+   with answers or late changes, or an officials post) can be deleted by its
+   host, or by Central, whatever its status. */
 const skillDeletable = (sk, st) => sk.status === 'Withdrawn' || !isHostCountry(sk.host, st);
+const skillEntered = (sk) => store.all('entries').some((e) => e.skillId === sk.id);
+function skillInMeeting(sk) {
+  for (const m of store.all('meetings')) for (const a of m.agenda || []) {
+    if (a.kind === 'registration' && (Object.keys((((a.rounds || {})[sk.id]) || {}).answers || {}).length || (a.late || []).some((x) => x.skillId === sk.id))) return m.title;
+    if (a.kind === 'officials') { const p = (a.posts || {})[sk.id]; if (p && (p.jc || p.ce || p.dce)) return m.title; if ((a.draws || []).some((d) => (d.skills || []).includes(sk.id))) return m.title; }
+  }
+  return '';
+}
 function deleteSkill(sk) {
   const ents = store.all('entries').filter((e) => e.skillId === sk.id);
   const files = db.prepare("SELECT id FROM files WHERE (scope = 'skill' AND target = ?)" + (ents.length ? ` OR (scope = 'entry' AND target IN (${ents.map(() => '?').join(',')}))` : '')).all(sk.id, ...ents.map((e) => e.id));
@@ -520,11 +532,13 @@ function deleteSkill(sk) {
 const deletedNote = (n) => (n.entries || n.files ? ` · removed ${n.entries} entr${n.entries === 1 ? 'y' : 'ies'} and ${n.files} document${n.files === 1 ? '' : 's'}` : '');
 route('DELETE', '/api/skills/:id', ({ user, params }) => {
   const st = getSettings(); const sk = store.get('skills', params.id); if (!sk) fail(404, 'Skill not found.');
-  if (!skillDeletable(sk, st)) fail(400, 'Only a withdrawn skill, or a skill of a country that is no longer a host, can be deleted. Set the status to Withdrawn first.');
-  if (!isCentral(user)) {
-    if (!(isCountry(user) && user.country === sk.host)) fail(403, "You can only delete your own country's skills.");
-    if (store.all('entries').some((e) => e.skillId === sk.id)) fail(400, 'Countries have entries in this skill. Ask the Central Secretariat to delete it.');
-  }
+  if (!isCentral(user) && !(isCountry(user) && user.country === sk.host)) fail(403, "You can only delete your own country's skills.");
+  if (!skillDeletable(sk, st)) {
+    // an active skill of a host: only while nobody has entered it and no meeting has used it
+    if (skillEntered(sk)) fail(400, 'Countries have entries in this skill, so it cannot be deleted. Set the status to Withdrawn first.');
+    const mt = skillInMeeting(sk);
+    if (mt) fail(400, `This skill has records in the meeting "${mt}", so it cannot be deleted. Set the status to Withdrawn first.`);
+  } else if (!isCentral(user) && skillEntered(sk)) fail(400, 'Countries have entries in this skill. Ask the Central Secretariat to delete it.');
   const n = deleteSkill(sk);
   changed(user, asOf(user, sk.host), 'Deleted skill', `${sk.host} · ${sk.name}${isHostCountry(sk.host, st) ? '' : ' (no longer a host)'}${deletedNote(n)}`);
   return { ok: true, ...n };

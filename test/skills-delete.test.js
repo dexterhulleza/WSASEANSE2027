@@ -65,18 +65,35 @@ test('setup: hosts PH and SG, skills, an entry with a document', async () => {
   assert.equal(fs.readdirSync(path.join(dataDir, 'uploads')).includes(fileId), true);
 });
 
-test('an active skill of a host cannot be deleted, even by central', async () => {
-  assert.equal((await central('DELETE', `/api/skills/${phA}`)).status, 400);
-  assert.equal((await ph('DELETE', `/api/skills/${phA}`)).status, 400);
-});
-
-test('a host can delete its own withdrawn skill with no entries; not another host\'s', async () => {
+test('an active skill nobody entered: its host deletes it from the Host desk, not another country', async () => {
   const sk = (await state()).skills.find((s) => s.id === phA);
-  assert.equal((await ph('PUT', `/api/skills/${phA}`, { ...sk, status: 'Withdrawn' })).status, 200);
+  assert.equal(sk.status || 'Proposed', 'Proposed'); assert.equal(sk.entered, false); assert.equal(sk.inMeeting, '');
   assert.equal((await sg('DELETE', `/api/skills/${phA}`)).status, 403);
   assert.equal((await vn('DELETE', `/api/skills/${phA}`)).status, 403);
   assert.equal((await ph('DELETE', `/api/skills/${phA}`)).status, 200);
   assert.ok(!(await state()).skills.some((s) => s.id === phA));
+});
+
+test('an active skill with entries cannot be deleted, even by central, until it is withdrawn', async () => {
+  assert.equal((await state()).skills.find((s) => s.id === phB).entered, true);
+  const r = await ph('DELETE', `/api/skills/${phB}`);
+  assert.equal(r.status, 400); assert.match(r.data.error, /Withdrawn/);
+  assert.equal((await central('DELETE', `/api/skills/${phB}`)).status, 400);
+});
+
+test('an active skill used in a meeting cannot be deleted', async () => {
+  const id = (await ph('POST', '/api/skills', skill('PH skill C'))).data.id;
+  const ok = async (p, what) => { const r = await p; assert.equal(r.status, 200, `${what}: ${JSON.stringify(r.data)}`); return r.data; };
+  await ok(central('POST', '/api/meetings', { title: 'Board 1' }), 'meeting');
+  const mu = `/api/meetings/${(await state()).meetings[0].id}`;
+  await ok(central('PUT', mu, { status: 'live', attendanceOpen: true }), 'live');
+  await ok(vn('POST', `${mu}/checkin`, { delegate: 'Rep' }), 'checkin');
+  const url = `${mu}/agenda/${(await ok(central('POST', `${mu}/agenda`, { kind: 'registration' }), 'round')).id}`;
+  for (let cur; (cur = (await ok(central('POST', `${url}/round`, { action: 'next' }), 'next')).current) !== id;) assert.ok(cur, 'the skill is in the round');
+  await ok(vn('POST', `${url}/answer`, { skillId: id, join: true, count: 1 }), 'answer');
+  assert.equal((await state()).skills.find((s) => s.id === id).inMeeting, 'Board 1');
+  const r = await ph('DELETE', `/api/skills/${id}`);
+  assert.equal(r.status, 400); assert.match(r.data.error, /Board 1/);
 });
 
 test('a withdrawn skill with entries: host is refused, central deletes it with its entries', async () => {
