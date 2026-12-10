@@ -705,7 +705,7 @@ function meetingView(m, user, asCountry) {
     attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
   if (isCentral(user) && !asCountry) {
     return { ...head, attendance: m.attendance, records: { ...meetingRecords(m), effects: meetingEffects(m).text },
-      agenda: m.agenda.map((a0, i) => { const a = a0.kind === 'registration' ? effRound(a0) : a0; return { ...a, trail: undefined, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
+      agenda: m.agenda.map((a0, i) => { const a = a0.kind === 'registration' ? effRound(a0) : a0.kind === 'officials' ? liveOfficials(a0) : a0; return { ...a, trail: undefined, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
         ...(a.kind === 'registration' || a.kind === 'officials' ? { reset: { records: itemRecords(m, a0).text, effects: meetingEffects(m, a0).text } } : {}),
         ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a0), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a0, id, effAnswers(a0, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) }; }) };
   }
@@ -720,6 +720,7 @@ function meetingView(m, user, asCountry) {
     const votes = a.votes || {}, myVote = votes[c] || null;
     if (!(everything || a === open || a === lastClosed || myVote)) return;
     if (a.kind === 'officials') {
+      a = liveOfficials(a);
       const last = (a.draws || [])[a.draws.length - 1];
       agenda.push({ id: a.id, no: i + 1, kind: 'officials', title: a.title, description: a.description, choiceSet: 'none', status: a.status, openedAt: a.openedAt, closedAt: a.closedAt,
         myVote: null, options: {}, decision: '', queue: a.queue, current: a.current, neutral: a.neutral, posts: a.posts, jcConfirmed: a.jcConfirmed ? { at: a.jcConfirmed.at } : null,
@@ -1494,6 +1495,16 @@ function newOfficials(st) {
   return { queue, neutral: true, current: null, draws: [], jcConfirmed: null, recorded: null,
     posts: Object.fromEntries(queue.map((id) => [id, { jc: '', jcBy: '', ce: '', dce: '', agreed: false }])) };
 }
+/* Until something is assigned in it, a skill officials item follows the registry: its
+   list is always the skills that are Official now. So a round that is confirmed, changed
+   or reset after the item was added (or reset) never leaves a stale list behind. */
+const officialsAssigned = (it) => !!((it.draws || []).length || it.jcConfirmed || it.recorded || it.adoptionId || Object.values(it.posts || {}).some((p) => p.jc || p.ce || p.dce));
+function liveOfficials(it) {
+  if (officialsAssigned(it)) return it;
+  const queue = officialsQueue(getSettings());
+  if (queue.length === (it.queue || []).length && queue.every((id, i) => it.queue[i] === id)) return it;
+  return { ...it, ...newOfficials(getSettings()), neutral: it.neutral !== false, current: null };
+}
 function officialsOf(it) { if (it.kind !== 'officials') fail(400, 'This agenda item is not for skill officials.'); return it; }
 // everything the screens need to show the posts: who can chair, who takes part, names
 function officialsInfo(it) {
@@ -1560,6 +1571,7 @@ const isNeutral = (info, id, c) => !!c && !(info.participants[id] || []).include
 route('POST', '/api/meetings/:id/agenda/:item/officials', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id), it = officialsOf(itemOf(m, params.item)), act = str(body.action, 20);
+  { const live = liveOfficials(it); if (live !== it) Object.assign(it, { queue: live.queue, posts: live.posts, current: null }); }
   if (it.recorded) fail(409, 'The appointments are recorded. They can no longer change here.');
   const skillName = (id) => (store.get('skills', id) || {}).name || id;
   const needSkill = (id) => { if (!it.posts[id]) fail(404, 'That skill is not in this item.'); return it.posts[id]; };
@@ -1816,6 +1828,7 @@ route('GET', '/api/export/:kind', ({ user, res, params }) => {
     rows = [['Meeting', 'Item', 'Agenda item', 'Status', 'Decision', 'Country', 'Attendance', 'Representative', 'Position', 'Vote', 'Remarks', 'Cast by', 'Voted at']];
     m.agenda.forEach((a, i) => {
       if (a.kind === 'officials') {
+        a = liveOfficials(a);
         const inf = officialsInfo(a), last = (a.draws || [])[a.draws.length - 1];
         for (const d of a.draws || []) rows.push([m.title, i + 1, `${a.title}: draw of Jury Chairpersons`, a.status, d.reason ? `Redraw: ${d.reason}` : 'Draw', '', '', '', '', `Code ${d.code}`, `${d.neutral ? 'Neutral chair rule on' : 'Neutral chair rule off'}${d.notNeutral.length ? ` · not neutral: ${d.notNeutral.map((x) => (store.get('skills', x) || {}).name || x).join(', ')}` : ''}`, names.get(d.by) || '', new Date(d.at).toISOString()]);
         for (const id of a.queue || []) {
