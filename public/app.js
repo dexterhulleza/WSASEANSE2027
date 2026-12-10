@@ -186,7 +186,7 @@
         skills: d.skills || [], hosts: d.hosts || {}, stats: d.stats || {}, totals: d.totals || { entries: 0, countries: 0 },
         entries: d.entries || [], delegates: d.delegates || [], people: d.people || {}, users: d.users || [], log: d.log || [], meetings: d.meetings || [],
       });
-      S.ready = true; S.synced = Date.now(); syncLogo(); mAlert();
+      S.ready = true; S.synced = Date.now(); syncLogo(); mAlert(); mPruneDrafts();
       S.liveRender = true; try { render(true); } finally { S.liveRender = false; }
       if (S.isCentral && S.view === "meetings" && M.tab === "country") mLoadPreview();
       if (S.me && S.me.mustChange && !S.pwPrompted && $("#modal").hidden) { S.pwPrompted = true; passwordForm(true); }
@@ -1119,6 +1119,14 @@
     accept: { label: "Accept / Abstain / Do not accept", options: { yes: "Accept", abstain: "Abstain", no: "Do not accept" } }, none: { label: "For information (no vote)", options: {} } };
   const M = { drafts: {}, rdrafts: {}, roundId: null, rgroup: "", pgroup: "skill", offId: null, open: new Set(), editing: {}, tab: "attendance", id: null, preview: null, previewCode: "", lastOpen: undefined };
   const liveMeeting = () => S.meetings.find((m) => m.status === "live") || null;
+  // A vote or answer picked but not sent only lasts while its item (or skill) is open:
+  // after a close or a reset, nothing picked earlier shows up again.
+  function mPruneDrafts() {
+    const openIds = new Set(), current = new Set();
+    for (const m of S.meetings) for (const a of m.agenda || []) { if (a.status === "open") openIds.add(a.id); if (a.status === "open" && a.current) current.add(a.current); }
+    for (const id of Object.keys(M.drafts)) if (!openIds.has(id)) { delete M.drafts[id]; delete M.editing[id]; }
+    for (const id of Object.keys(M.rdrafts)) if (!current.has(id)) { delete M.rdrafts[id]; delete M.editing["r:" + id]; }
+  }
   const canMeet = () => !!(S.me && S.me.status === "active" && (S.isCentral || member()));
   const mTime = (t) => (t ? `${String(new Date(t).getHours()).padStart(2, "0")}:${String(new Date(t).getMinutes()).padStart(2, "0")}` : "");
   const mPct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
