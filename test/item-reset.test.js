@@ -147,3 +147,45 @@ test('after the round is reset, the skill officials item lists no Official Skill
   const r = await central('POST', `${mu}/agenda/${oid}/officials`, { action: 'draw' });
   assert.equal(r.status, 409); assert.match(r.data.error, /no Official Skills/);
 });
+
+test('a reset can start the registry from zero: all skills Proposed, no entries, no one taking part', async () => {
+  // what a reset can't trace: skills marked Official by hand, entries countries made themselves
+  const s0 = await state(), skills = s0.skills.filter((k) => !k.status || k.status === 'Proposed').slice(0, 3);
+  for (const sk of skills.slice(0, 2)) await ok(central('PUT', `/api/skills/${sk.id}`, { ...sk, status: 'Official' }), 'mark Official');
+  await ok(central('PUT', `/api/skills/${skills[2].id}`, { ...skills[2], status: 'TBD' }), 'mark TBD');
+  await ok(cl.PH('POST', '/api/entries', { skillId: skills[0].id }), 'PH entry');
+  await ok(cl.VN('POST', '/api/entries', { skillId: skills[1].id }), 'VN entry');
+  let m = await meeting(), off = m.agenda.find((a) => a.id === oid);
+  assert.match(off.reset.registry, /2 entries of 2 countries, 3 skills Official or TBD/);
+  assert.deepEqual(off.queue, skills.slice(0, 2).map((k) => k.id).sort((a, b) => off.queue.indexOf(a) - off.queue.indexOf(b)), 'the officials list follows the hand-marked skills');
+  assert.ok(Object.keys(off.info.participants).length, 'countries are taking part');
+  // the option needs the title, even with nothing else to clear
+  assert.equal((await central('POST', `${mu}/agenda/${oid}/reset`, { clean: true })).status, 409);
+  assert.equal((await cl.PH('POST', `${mu}/agenda/${oid}/reset`, { clean: true, confirm: off.title })).status, 403);
+  const r = await ok(central('POST', `${mu}/agenda/${oid}/reset`, { clean: true, confirm: off.title }), 'clean reset');
+  assert.match(r.cleaned, /2 entries/);
+  const s = await state();
+  assert.equal(s.entries.length, 0, 'every entry is deleted');
+  assert.ok(!s.skills.some((k) => ['Official', 'TBD'].includes(k.status) || k.officials), 'every skill is Proposed again');
+  m = s.meetings.find((x) => x.id === mid); off = m.agenda.find((a) => a.id === oid);
+  assert.deepEqual(off.queue, []); assert.equal(off.reset.registry, '');
+  assert.equal(m.records.registry, '');
+  assert.ok(s.log.some((l) => /clean slate/.test(l.detail || l.what || JSON.stringify(l))), 'noted in the change log');
+});
+
+test('the meeting reset offers the same clean slate', async () => {
+  const s0 = await state(), sk = s0.skills.find((k) => !k.status || k.status === 'Proposed');
+  await ok(central('PUT', `/api/skills/${sk.id}`, { ...sk, status: 'Official' }), 'mark Official');
+  await ok(cl.SG('POST', '/api/entries', { skillId: sk.id }), 'SG entry');
+  await ok(central('PUT', mu, { status: 'closed' }), 'close');
+  const m0 = await meeting();
+  assert.match(m0.records.registry, /1 entry of 1 country, 1 skill Official/);
+  const plain = await ok(central('POST', `${mu}/reset`, { confirm: m0.title }), 'plain reset');
+  assert.equal(plain.cleaned, '');
+  assert.equal((await state()).entries.length, 1, 'without the option, the registry keeps what the meeting did not write');
+  assert.equal((await central('POST', `${mu}/reset`, { clean: true })).status, 409, 'needs the title');
+  const r = await ok(central('POST', `${mu}/reset`, { clean: true, confirm: m0.title }), 'clean meeting reset');
+  assert.match(r.cleaned, /1 entry/);
+  const s = await state();
+  assert.equal(s.entries.length, 0); assert.ok(!s.skills.some((k) => ['Official', 'TBD'].includes(k.status)));
+});
