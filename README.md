@@ -42,7 +42,8 @@ The Meetings tab runs Organizing Committee meetings (a "1st Organizing Committee
 Only one meeting can be in session at a time.
 
 **Resetting a meeting.** **Reset meeting data** in the meeting's ⋯ menu clears everything recorded, for example after a rehearsal. **Only the agenda remains**: the meeting keeps its title, date, venue, settings and agenda items, and goes back to *upcoming*.
-- **Cleared in the meeting:** attendance and representatives, votes, remarks, decisions, the notice, registration answers and late changes (the list of skills is rebuilt), and skill officials draws and choices.
+- **Cleared in the meeting:** attendance and representatives, votes, remarks, decisions, the notice, the projector view (back to the open item), registration answers and late changes, and skill officials draws and choices. The lists of skills of the round and of the skill officials are rebuilt from the registry once the statuses are put back, so the skill officials list only the skills that are still Official. Votes or answers a country picked but did not send are dropped from its screen too.
+- **Kept:** the agenda items (title, description, choices), and the meeting's title, date, venue and options.
 - **Removed:** the adoption items. They are added again from the round or officials item.
 - **Taken back from the registry:** the Provisional entries the meeting created (by the round or a late change) are deleted, with any names or files added to them since; entries it withdrew or moved to Provisional are put back as they were; skill statuses it set (Official, TBD) go back to what they were before the meeting; and the Jury Chairperson, Chief Expert and Deputy it recorded are removed from the skills.
 - **Confirmation:** the dialog lists what will be cleared and taken back. The meeting must be closed first, and if it has a record, you are offered the CSV and must type its title.
