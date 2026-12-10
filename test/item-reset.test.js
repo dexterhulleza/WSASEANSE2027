@@ -136,3 +136,14 @@ test('resetting the round takes back its entries and statuses; the rest of the m
   // the round can run again
   assert.equal((await central('POST', `${mu}/agenda/${rid}/round`, { action: 'next' })).status, 200);
 });
+
+test('after the round is reset, the skill officials item lists no Official Skills', async () => {
+  const s = await state(), off = s.meetings.find((x) => x.id === mid).agenda.find((a) => a.id === oid);
+  assert.deepEqual(off.queue, [], 'the console follows the skills that are Official now');
+  assert.deepEqual(off.posts, {});
+  const ph = (await state(cl.PH)).meetings.find((x) => x.id === mid).agenda.find((a) => a.id === oid);
+  if (ph) assert.deepEqual(ph.queue, [], 'so do the countries\' screens');
+  await ok(central('POST', `${mu}/agenda/${oid}/status`, { status: 'open' }), 'open officials');
+  const r = await central('POST', `${mu}/agenda/${oid}/officials`, { action: 'draw' });
+  assert.equal(r.status, 409); assert.match(r.data.error, /no Official Skills/);
+});
