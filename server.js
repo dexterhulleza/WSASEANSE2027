@@ -704,9 +704,10 @@ function meetingView(m, user, asCountry) {
   const head = { id: m.id, title: m.title, date: m.date || '', venue: m.venue || '', status: m.status, notice: m.notice || '',
     attendanceOpen: !!m.attendanceOpen, settings: m.settings, ...quorumOf(m), agendaCount: m.agenda.length, createdAt: m.createdAt };
   if (isCentral(user) && !asCountry) {
-    return { ...head, attendance: m.attendance, records: { ...meetingRecords(m), effects: meetingEffects(m).text },
+    const reg = registryState().text;
+    return { ...head, attendance: m.attendance, records: { ...meetingRecords(m), effects: meetingEffects(m).text, registry: reg },
       agenda: m.agenda.map((a0, i) => { const a = a0.kind === 'registration' ? effRound(a0) : a0.kind === 'officials' ? liveOfficials(a0) : a0; return { ...a, trail: undefined, no: i + 1, options: optionsOf(a), voted: Object.keys(a.votes || {}).length, tally: tallyOf(a),
-        ...(a.kind === 'registration' || a.kind === 'officials' ? { reset: { records: itemRecords(m, a0).text, effects: meetingEffects(m, a0).text } } : {}),
+        ...(a.kind === 'registration' || a.kind === 'officials' ? { reset: { records: itemRecords(m, a0).text, effects: meetingEffects(m, a0).text, registry: reg } } : {}),
         ...(a.kind === 'registration' ? { summary: roundSummary(a), late: lateView(a0), now: a.confirmed ? Object.fromEntries((a.queue || []).map((id) => [id, skillClass(a0, id, effAnswers(a0, id))])) : null } : {}), ...(a.kind === 'officials' ? { info: officialsInfo(a) } : {}) }; }) };
   }
   // the item that puts a round to the members carries every answer, so each member sees what it adopts
@@ -929,8 +930,9 @@ route('POST', '/api/meetings/:id/reset', ({ user, params, body }) => {
   needCentral(user);
   const m = getMeeting(params.id);
   if (m.status === 'live') fail(409, 'The meeting is in session. Close it before resetting it.');
-  const rec = meetingRecords(m), fx = meetingEffects(m), text = [rec.text, fx.text].filter(Boolean).join('; ');
+  const rec = meetingRecords(m), fx = meetingEffects(m), text = [rec.text, fx.text].filter(Boolean).join('; '), clean = body.clean === true;
   if ((rec.any || fx.any) && str(body.confirm, 200) !== m.title.trim()) fail(409, `This meeting has a record (${text}). Type its title to confirm the reset.`);
+  if (clean && str(body.confirm, 200) !== m.title.trim()) fail(409, 'Type the meeting title to confirm putting every skill back to Proposed and deleting every entry.');
   const st = getSettings(), fresh = { status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {} };
   const before = m.agenda.length;
   m.agenda = m.agenda.filter((a) => !a.adoptionOf).map((a) => {
@@ -940,18 +942,50 @@ route('POST', '/api/meetings/:id/reset', ({ user, params, body }) => {
     return base;
   });
   Object.assign(m, { status: 'upcoming', attendance: {}, attendanceOpen: false, notice: '', settings: { ...m.settings, projector: 'auto' } }); delete m.trail;
-  let files = [];
+  let files = [], wiped = '';
   db.exec('BEGIN');
-  try { files = undoMeeting(m, user, fx); refreshFresh(m); saveMeeting(m); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
+  try {
+    files = undoMeeting(m, user, fx);
+    if (clean) { const c = cleanRegistry(user); files.push(...c.files); wiped = c.text; }
+    refreshFresh(m); saveMeeting(m); db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   for (const f of files) fs.rmSync(path.join(UPLOAD_DIR, f), { force: true });
   const removed = before - m.agenda.length;
-  changed(user, 'CENTRAL', 'Reset meeting', `${m.title} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'} kept${removed ? `, ${removed} adoption item${removed === 1 ? '' : 's'} removed` : ''}${rec.any ? ` · cleared ${rec.text}` : ''}${fx.any ? ` · taken back from the registry: ${fx.text}` : ''}`);
-  return { ok: true, kept: m.agenda.length, removed, undone: fx.text };
+  changed(user, 'CENTRAL', 'Reset meeting', `${m.title} · ${m.agenda.length} agenda item${m.agenda.length === 1 ? '' : 's'} kept${removed ? `, ${removed} adoption item${removed === 1 ? '' : 's'} removed` : ''}${rec.any ? ` · cleared ${rec.text}` : ''}${fx.any ? ` · taken back from the registry: ${fx.text}` : ''}${clean ? ` · clean slate: all skills back to Proposed, every entry deleted${wiped ? ` (${wiped})` : ''}` : ''}`);
+  return { ok: true, kept: m.agenda.length, removed, undone: fx.text, cleaned: clean ? wiped || 'nothing left' : '' };
 });
 /* Reset one registration round or skill officials item: its answers, late changes,
    draws and choices are cleared, its adoption item is removed, and what it wrote to
    the registry is taken back (entries, skill statuses, recorded officials). The rest
    of the meeting is kept. */
+/* The clean slate a reset can add on request: every skill that is Official or TBD goes
+   back to Proposed, the officials recorded on skills are removed, and every entry of
+   every country is deleted with its files, so no country is taking part any more.
+   Demo and Withdrawn skills keep their status. */
+function registryState() {
+  const entries = store.all('entries'), skills = store.all('skills');
+  const n = { entries: entries.length, countries: new Set(entries.map((e) => e.country)).size,
+    status: skills.filter((k) => ['Official', 'TBD'].includes(k.status)).length, officials: skills.filter((k) => k.officials).length };
+  const parts = [n.entries && `${n.entries} entr${n.entries === 1 ? 'y' : 'ies'} of ${n.countries} countr${n.countries === 1 ? 'y' : 'ies'}`,
+    n.status && `${n.status} skill${n.status === 1 ? '' : 's'} Official or TBD`, n.officials && `officials on ${n.officials} skill${n.officials === 1 ? '' : 's'}`].filter(Boolean);
+  return { ...n, any: parts.length > 0, text: parts.join(', ') };
+}
+function cleanRegistry(user) {
+  const now = Date.now(), files = [], before = registryState();
+  for (const e of store.all('entries')) {
+    for (const f of db.prepare("SELECT id FROM files WHERE scope = 'entry' AND target = ?").all(e.id)) { db.prepare('DELETE FROM files WHERE id = ?').run(f.id); files.push(f.id); }
+    store.del('entries', e.id);
+  }
+  for (const sk of store.all('skills')) {
+    const back = ['Official', 'TBD'].includes(sk.status);
+    if (!back && !sk.officials) continue;
+    const cur = { ...sk, updatedBy: user.id, updatedAt: now };
+    if (back) cur.status = 'Proposed';
+    delete cur.officials;
+    store.put('skills', sk.id, cur);
+  }
+  return { files, text: before.text };
+}
 // A reset item's list of skills is built from the registry as it is once the reset
 // has taken back what the meeting wrote (skill statuses above all), not before.
 function refreshFresh(m, only) {
@@ -979,8 +1013,9 @@ route('POST', '/api/meetings/:id/agenda/:item/reset', ({ user, params, body }) =
     const off = m.agenda.find((a) => a.kind === 'officials' && ((a.draws || []).length || a.recorded || Object.values(a.posts || {}).some((p) => p.jc || p.ce || p.dce)));
     if (off) fail(409, `The skill officials (item ${itemNo(m, off)}) were assigned from this round's results. Reset the skill officials first.`);
   }
-  const rec = itemRecords(m, it), fx = meetingEffects(m, it), text = [rec.text, fx.text].filter(Boolean).join('; ');
+  const rec = itemRecords(m, it), fx = meetingEffects(m, it), text = [rec.text, fx.text].filter(Boolean).join('; '), clean = body.clean === true;
   if ((rec.any || fx.any) && str(body.confirm, 200) !== it.title.trim()) fail(409, `This item has a record (${text}). Type its title to confirm the reset.`);
+  if (clean && str(body.confirm, 200) !== it.title.trim()) fail(409, 'Type the item title to confirm putting every skill back to Proposed and deleting every entry.');
   const st = getSettings(), ad = adoptionOf(m, it);
   if (ad) m.agenda = m.agenda.filter((a) => a !== ad);
   const base = { id: it.id, title: it.title, description: it.description || '', choiceSet: 'none', labels: null, remarksRule: 'off', status: 'pending', openedAt: null, closedAt: null, decision: '', votes: {} };
@@ -989,11 +1024,16 @@ route('POST', '/api/meetings/:id/agenda/:item/reset', ({ user, params, body }) =
   if (m.settings && ['summary', 'officials'].includes(m.settings.projector)) m.settings = { ...m.settings, projector: 'auto' };
   let files = [];
   db.exec('BEGIN');
-  try { files = undoMeeting(m, user, fx); refreshFresh(m, fresh); saveMeeting(m); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
+  let wiped = '';
+  try {
+    files = undoMeeting(m, user, fx);
+    if (clean) { const c = cleanRegistry(user); files.push(...c.files); wiped = c.text; refreshFresh(m); } else refreshFresh(m, fresh);
+    saveMeeting(m); db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; }
   for (const f of files) fs.rmSync(path.join(UPLOAD_DIR, f), { force: true });
   changed(user, 'CENTRAL', it.kind === 'registration' ? 'Reset registration round' : 'Reset skill officials',
-    `${m.title} · item ${itemNo(m, fresh)}: ${it.title}${rec.any ? ` · cleared ${rec.text}` : ''}${fx.any ? ` · taken back from the registry: ${fx.text}` : ''}`);
-  return { ok: true, undone: fx.text, cleared: rec.text };
+    `${m.title} · item ${itemNo(m, fresh)}: ${it.title}${rec.any ? ` · cleared ${rec.text}` : ''}${fx.any ? ` · taken back from the registry: ${fx.text}` : ''}${clean ? ` · clean slate: all skills back to Proposed, every entry deleted${wiped ? ` (${wiped})` : ''}` : ''}`);
+  return { ok: true, undone: fx.text, cleared: rec.text, cleaned: clean ? wiped || 'nothing left' : '' };
 });
 route('POST', '/api/meetings/:id/attendance-reset', ({ user, params }) => {
   needCentral(user);

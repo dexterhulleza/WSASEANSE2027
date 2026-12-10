@@ -295,21 +295,24 @@
   }
   const closePops = (except) => document.querySelectorAll("details.pop[open]").forEach((d) => { if (d !== except && !d.contains(except)) d.open = false; });
 
+  // the optional clean slate offered by the reset dialogs
+  const cleanCheck = (reg) => `<b>Also start the registry from zero</b>: put every Official and TBD skill back to <b>Proposed</b>, remove the officials recorded on skills, and <b>delete every entry of every country</b> (no country is taking part any more). Now: ${esc(reg)}. Demo and Withdrawn skills keep their status.`;
   // the app's own dialog, in place of the browser's confirm() and prompt()
   function ask(o) {
     return new Promise((resolve) => {
       const d = $("#dialog"), prev = document.activeElement;
       d.innerHTML = `<div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b">
         <h2 id="dlg-t">${esc(o.title)}</h2><div id="dlg-b" class="dlg-b">${o.html || `<p>${esc(o.body || "")}</p>`}</div>
+        ${o.check ? `<label class="dlg-ck"><input type="checkbox" id="dlg-ck"><span>${o.check}</span></label>` : ""}
         ${o.input ? `<label class="fl">${esc(o.input.label)}<textarea id="dlg-in" maxlength="300" rows="3" placeholder="${esc(o.input.placeholder || "")}"></textarea></label><small class="ferr" id="dlg-err" hidden></small>` : ""}
         <div class="factions">${o.cancel === false ? "" : `<button type="button" class="btn" data-dlg="0">${esc(o.cancel || "Cancel")}</button>`}<button type="button" class="btn ${o.danger ? "dangerfill" : "primary"}" data-dlg="1">${esc(o.ok || "OK")}</button></div></div>`;
       d.hidden = false;
-      const done = (v) => { d.hidden = true; d.innerHTML = ""; d.onclick = null; document.removeEventListener("keydown", key, true); if (prev && prev.focus && document.contains(prev)) prev.focus(); resolve(v); };
+      const done = (v) => { const ck = $("#dlg-ck"); ask.checked = !!(ck && ck.checked); d.hidden = true; d.innerHTML = ""; d.onclick = null; document.removeEventListener("keydown", key, true); if (prev && prev.focus && document.contains(prev)) prev.focus(); resolve(v); };
       const ok = () => { if (!o.input) return done(true); const v = $("#dlg-in").value.trim(); if (!v || (o.input.match !== undefined && v !== o.input.match)) { const e = $("#dlg-err"); e.textContent = !v ? o.input.required || "This is required." : o.input.mismatch || "That does not match."; e.hidden = false; $("#dlg-in").setAttribute("aria-invalid", "true"); $("#dlg-in").focus(); return; } done(v); };
       const key = (e) => {
         if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
         else if (e.key === "Enter" && !e.shiftKey && (!o.input || e.target.id === "dlg-in")) { e.preventDefault(); e.stopImmediatePropagation(); ok(); }
-        else if (e.key === "Tab") { const f = [...d.querySelectorAll("button, textarea")]; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
+        else if (e.key === "Tab") { const f = [...d.querySelectorAll("button, textarea, input")]; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
         else e.stopImmediatePropagation();
       };
       d.onclick = (e) => { if (e.target === d) return done(false); const b = e.target.closest("[data-dlg]"); if (!b) return; if (b.dataset.dlg === "0") done(false); else ok(); };
@@ -1654,7 +1657,7 @@
     const lateNote = it.lateApplied ? ` · <span class="lt-key">outlined</span> = changed by a late change (${it.lateApplied} applied)` : "";
     const legend = group === "table" ? `<span class="muted">1 or 2 = competitors · 1T = one team · – = not joining · blank = no answer yet${lateNote}</span>` : `<span class="muted">${group === "skill" ? "Countries joining each skill, sector by sector" : "Skills each country joins, sector by sector"}${lateNote}</span>`;
     const top = `<div class="panel"><div class="panel-head"><div><h2>Summary</h2>${legend}</div>
-      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a>${it.reset && (it.reset.records || it.reset.effects) ? `<button class="btn small danger" data-act="m-item-reset" data-id="${esc(it.id)}">${icon("undo")} Reset round</button>` : ""}${action}</div></div>${steps}${rGroupChips(group, true)}`;
+      <div class="factions"><a class="btn small" href="/api/export/meeting-${esc(m.id)}.csv">${icon("download")} Export CSV</a>${it.reset && (it.reset.records || it.reset.effects || it.reset.registry) ? `<button class="btn small danger" data-act="m-item-reset" data-id="${esc(it.id)}">${icon("undo")} Reset round</button>` : ""}${action}</div></div>${steps}${rGroupChips(group, true)}`;
     if (group !== "table") return `${top}${rSummary(rResults(it), group)}</div>`;
     return `${top}<div class="rulebar"><b>General rule:</b> an Official Skill has ${esc(ruleText(it.rule || ruleNow()))}. Skills below it are <b>TBD</b>.${it.rule ? " (Rule as put to the members.)" : ""}</div>
       <div class="tablebox"><table class="mx"><thead><tr><th>Skill</th>${COUNTRIES.map(([c, n]) => `<th title="${esc(n)}">${c}</th>`).join("")}<th>Competitors</th><th>General rule</th><th>Demand</th></tr></thead><tbody>${rows}</tbody>
@@ -1812,7 +1815,7 @@
     const head = `<div class="panel"><div class="panel-head"><div><h2>${esc(a.title)}</h2><div class="muted">Item ${a.no} · ${a.queue.length} Official Skill${a.queue.length === 1 ? "" : "s"} · TBD skills get their officials once they become Official</div></div>
       <div class="factions">${mItemPill(a)}${!open && !locked ? `<button class="btn green" data-act="m-item-status" data-id="${esc(a.id)}" data-status="open" ${live ? "" : "disabled"}>${icon("play")} Start this item</button>` : ""}
         ${open ? `<button class="btn" data-act="m-item-status" data-id="${esc(a.id)}" data-status="closed">${icon("stop")} Pause</button>` : ""}
-        ${a.reset && (a.reset.records || a.reset.effects) ? `<button class="btn danger" data-act="m-item-reset" data-id="${esc(a.id)}">${icon("undo")} Reset</button>` : ""}</div></div>${oSteps(a)}</div>`;
+        ${a.reset && (a.reset.records || a.reset.effects || a.reset.registry) ? `<button class="btn danger" data-act="m-item-reset" data-id="${esc(a.id)}">${icon("undo")} Reset</button>` : ""}</div></div>${oSteps(a)}</div>`;
     if (!a.queue.length) return head + `<div class="panel"><div class="note warn">There are no Official Skills yet. Confirm the registration round first, or set skill statuses.</div>
       <div class="factions"><button class="btn" data-act="m-off-act" data-id="refresh">Rebuild the list of skills</button></div></div>`;
     // step 1: Jury Chairpersons
@@ -2135,7 +2138,7 @@
     else if (a === "m-edit") mMeetingForm(m);
     else if (a === "m-item-reset") {
       const it = m.agenda.find((x) => x.id === id); if (!it) return;
-      const round = isRound(it), r = it.reset || {}, csv = `/api/export/meeting-${mid}.csv`, must = !!(r.records || r.effects);
+      const round = isRound(it), r = it.reset || {}, csv = `/api/export/meeting-${mid}.csv`, must = !!(r.records || r.effects || r.registry);
       const html = round
         ? `<p>The round goes back to the start, with a new list of skills from today's settings. The rest of the meeting (attendance, other items, votes and decisions) is kept.</p>
           <ul style="margin:0 0 8px 18px;padding:0"><li>every country's answers and the late changes are cleared</li><li>the adoption item is removed, with its votes</li><li>the Provisional entries the round created are deleted (with any names or files added to them since), entries it withdrew or moved are put back, and skill statuses (Official, TBD) go back to what they were before</li></ul>`
@@ -2144,10 +2147,11 @@
       const ok = await ask({ title: `Reset “${it.title}”?`, danger: true, ok: round ? "Reset round" : "Reset skill officials",
         html: `${html}${r.records ? `<p><b>Cleared:</b> ${esc(r.records)}.</p>` : ""}${r.effects ? `<p><b>Taken back from the registry:</b> ${esc(r.effects)}.</p>` : ""}
           <p>This cannot be undone. The change log keeps a note.</p><p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>`,
+        ...(r.registry ? { check: cleanCheck(r.registry) } : {}),
         ...(must ? { input: { label: `Type the item title to confirm: ${it.title}`, required: "Type the item title.", match: it.title.trim(), mismatch: "The title does not match." } } : {}) });
       if (!ok) return;
-      const res = await api("POST", `${iurl(it.id)}/reset`, must ? { confirm: ok } : {}, "");
-      if (res) { toast(`${round ? "Round" : "Skill officials"} reset${res.undone ? `; taken back: ${res.undone}` : ""}`); render(true); }
+      const res = await api("POST", `${iurl(it.id)}/reset`, must ? { confirm: ok, clean: ask.checked } : {}, "");
+      if (res) { toast(`${round ? "Round" : "Skill officials"} reset${res.undone ? `; taken back: ${res.undone}` : ""}${res.cleaned ? "; all skills Proposed, no entries left" : ""}`); render(true); }
     }
     else if (a === "m-reset") {
       if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before resetting it. Closing ends any open vote and the roll call.", ok: "Close meeting" })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }
@@ -2157,12 +2161,12 @@
         <p>Whatever the meeting wrote to the registry is <b>taken back</b>: the Provisional entries it created are deleted (with any names or files added to them since), entries it withdrew or moved are put back as they were, skill statuses (Official, TBD) go back to what they were before the meeting, and the Jury Chairperson, Chief Expert and Deputy it recorded are removed from the skills. Only the agenda remains. The change log keeps a note of the reset. This cannot be undone.</p>
         ${rec.effects ? `<p><b>Taken back from the registry:</b> ${esc(rec.effects)}.</p>` : ""}
         ${rec.any || rec.effects ? `${rec.any ? `<p><b>This meeting has a record:</b> ${esc(rec.text)}.</p>` : ""}<p><a href="${csv}" download>${icon("download")} Download the minutes (CSV) first</a></p>` : ""}`;
-      const must = rec.any || !!rec.effects;
-      const ok = await ask({ title: `Reset “${m.title}”?`, html, ok: "Reset meeting", danger: true,
+      const must = rec.any || !!rec.effects || !!rec.registry;
+      const ok = await ask({ title: `Reset “${m.title}”?`, html, ok: "Reset meeting", danger: true, ...(rec.registry ? { check: cleanCheck(rec.registry) } : {}),
         ...(must ? { input: { label: `Type the meeting title to confirm: ${m.title}`, required: "Type the meeting title.", match: m.title.trim(), mismatch: "The title does not match." } } : {}) });
       if (!ok) return;
-      const r = await api("POST", `/api/meetings/${mid}/reset`, must ? { confirm: ok } : {}, "");
-      if (r) { toast(`Meeting reset: ${r.kept} agenda item${r.kept === 1 ? "" : "s"} kept, nothing recorded${r.undone ? `; taken back: ${r.undone}` : ""}`); M.tab = "agenda"; render(true); }
+      const r = await api("POST", `/api/meetings/${mid}/reset`, must ? { confirm: ok, clean: ask.checked } : {}, "");
+      if (r) { toast(`Meeting reset: ${r.kept} agenda item${r.kept === 1 ? "" : "s"} kept, nothing recorded${r.undone ? `; taken back: ${r.undone}` : ""}${r.cleaned ? "; all skills Proposed, no entries left" : ""}`); M.tab = "agenda"; render(true); }
     }
     else if (a === "m-delete") {
       if (m.status === "live") { if (await ask({ title: `“${m.title}” is in session`, body: "Close the meeting before deleting it. Closing ends any open vote and the roll call.", ok: "Close meeting", danger: false })) await api("PUT", `/api/meetings/${mid}`, { status: "closed" }, "Meeting closed"); return; }
