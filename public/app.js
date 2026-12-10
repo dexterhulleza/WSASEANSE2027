@@ -89,7 +89,10 @@
   const skillById = (id) => S.skills.find((s) => s.id === id);
   const canEditSkill = (sk) => S.isCentral || (member() && member().country === sk.host && isHost(sk.host));
   // Withdrawn by the host, or the country is no longer a host: the skill can be deleted.
-  const canDeleteSkill = (sk) => (sk.status === "Withdrawn" || !isHost(sk.host)) && (S.isCentral || !!(member() && member().country === sk.host));
+  // withdrawn or former-host skills (Central also removes their entries), or any skill nobody has entered and no meeting has used
+  const canDeleteSkill = (sk) => (sk.status === "Withdrawn" || !isHost(sk.host) || (!sk.entered && !sk.inMeeting)) && (S.isCentral || !!(member() && member().country === sk.host));
+  const delSkillBlock = (sk) => sk.status === "Withdrawn" || !isHost(sk.host) ? (S.isCentral || !sk.entered ? "" : "Countries have entries in this skill. Ask the Central Secretariat to delete it.")
+    : sk.entered ? "Countries have entries in this skill. Set it to Withdrawn first." : sk.inMeeting ? `This skill has records in the meeting “${sk.inMeeting}”. Set it to Withdrawn first.` : "";
   const formerHostPill = (sk) => (isHost(sk.host) ? "" : ` <span class="pill bad" title="${esc(countryName(sk.host))} is no longer a host country">Not a host</span>`);
   const canEditEntry = (e) => S.isCentral || (member() && member().country === e.country);
   const canSeeEntry = (e) => { if (S.isCentral) return true; const m = member(); if (!m) return false; const sk = skillById(e.skillId); return e.country === m.country || (sk && sk.host === m.country); };
@@ -713,7 +716,7 @@
           ${mySkills.map((s) => { const d = demand(s); return `<tr><td><b>${esc(s.name)}</b><span class="sub">${esc(s.type || "Individual")}${s.venue ? " · " + esc(s.venue) : ""}</span></td>
           <td class="num">${s.c1 ? fmtDate(s.c1) + (s.c3 ? "<span class='sub'>to " + fmtDate(s.c3) + "</span>" : "") : "<span class='pill warn'>Dates missing</span>"}</td><td class="num">${esc(s.workstations) || "—"}</td>
           <td class="num">${d.min || d.max ? `${d.min || "–"}–${d.max || "–"}` : "<span class='pill warn'>Not set</span>"}</td><td class="num">${d.n}</td><td class="num">${d.accepted}${d.min ? `/${d.min}` : ""}</td><td><span class="pill ${d.cls}">${esc(d.label)}</span></td><td>${statusPill(s.status)}${d.hint ? `<span class="sub">${esc(d.hint)}</span>` : ""}</td>
-          <td style="white-space:nowrap"><button class="btn small" data-act="edit-skill" data-id="${esc(s.id)}">${icon("edit")} Edit</button> <button class="btn small" data-act="open-skill" data-id="${esc(s.id)}">Open</button></td></tr>`; }).join("")}
+          <td style="white-space:nowrap"><button class="btn small" data-act="edit-skill" data-id="${esc(s.id)}">${icon("edit")} Edit</button> <button class="btn small" data-act="open-skill" data-id="${esc(s.id)}">Open</button> ${delSkillBlock(s) ? `<button class="btn small danger" disabled title="${esc(delSkillBlock(s))}">Delete</button>` : `<button class="btn small danger" data-act="del-skill" data-id="${esc(s.id)}" data-sure-label="Confirm delete">Delete</button>`}</td></tr>`; }).join("")}
           </tbody></table></div>` : emptyHint("No skills yet.", "Choose <b>Add skill</b>. It starts as Proposed and becomes an Official Skill once it meets the minimum participation rule.")}</div>`;
     return `<div class="pagehead"><div><h1>${esc(countryName(c))} host desk</h1>${intro("Your skills, the entries received in them, and your host information.", "Add each skill you host with its dates, venue and minimum and maximum entries. Record a decision on every entry received: Accepted, Reserve (waiting list) or Withdrawn. Host information and documents are shown to every country.")}</div>
       ${sub === "skills" ? `<button class="btn primary" data-act="add-skill">${icon("plus")} Add skill</button>` : ""}</div>
